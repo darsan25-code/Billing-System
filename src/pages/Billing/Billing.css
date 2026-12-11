@@ -646,6 +646,27 @@
   outline: none;
 }
 
+/* Remove native number spinner arrows on Billing Rate and Discount inputs */
+.col-rate input,
+.rate-input,
+.col-disc input,
+.disc-input {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.col-rate input::-webkit-outer-spin-button,
+.col-rate input::-webkit-inner-spin-button,
+.rate-input::-webkit-outer-spin-button,
+.rate-input::-webkit-inner-spin-button,
+.col-disc input::-webkit-outer-spin-button,
+.col-disc input::-webkit-inner-spin-button,
+.disc-input::-webkit-outer-spin-button,
+.disc-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 .col-rate,
 .col-total {
   font-weight: 600;

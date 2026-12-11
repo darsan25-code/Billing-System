@@ -32,6 +32,16 @@ const Sidebar = (() => {
       link.href = `#${item.page}`;
       link.dataset.page = item.page;
       link.innerHTML = `<span>${item.icon}</span><span>${item.label}</span>`;
+      if (item.page === 'billing') {
+        link.addEventListener('click', (e) => {
+          localStorage.removeItem('editingInvoiceId');
+          const curHash = (window.location.hash.replace('#', '') || 'dashboard');
+          if (curHash === 'billing' && typeof BillingPage !== 'undefined' && typeof BillingPage.startNewBill === 'function') {
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+            BillingPage.startNewBill();
+          }
+        });
+      }
       nav.appendChild(link);
     });
 

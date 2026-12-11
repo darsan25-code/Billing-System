@@ -9,6 +9,7 @@ const ProductsPage = (() => {
   /* ── State ───────────────────────────────────────────────────── */
   let _searchQuery = '';
   let _selectedId  = null;
+  let _selectedIds = new Set();
 
   /* ── Constants ──────────────────────────────────────────────── */
   const CATEGORIES = [
@@ -18,8 +19,8 @@ const ProductsPage = (() => {
   ];
 
   const UNITS = [
-    'Bag', 'Kg', 'Piece', 'Box', 'Bundle',
-    'Meter', 'Sq. Meter', 'Sq. Feet', 'Liter', 'Set', 'Ton', 'Quintal', 'Nos'
+    'Metre', 'Piece', 'Box', 'Bag', 'Kg', 'Sqft', 'Meter',
+    'Sq. Feet', 'Sq. Meter', 'Bundle', 'Liter', 'Litre', 'Set', 'Ton', 'Quintal', 'Roll', 'Pack', 'Unit', 'Nos'
   ];
 
   const GST_RATES = [0, 5, 12, 18, 28];
@@ -89,6 +90,56 @@ const ProductsPage = (() => {
     _selectedId = id;
   }
 
+  function _syncSelectionUI(visibleProducts = null) {
+    const allProducts = (typeof DB !== 'undefined' && DB.Products) ? DB.Products.all() : [];
+    const activeIds = new Set(allProducts.map(p => String(p.id)));
+    for (const sid of Array.from(_selectedIds)) {
+      if (!activeIds.has(String(sid))) _selectedIds.delete(sid);
+    }
+
+    const visible = visibleProducts || _getProducts();
+    const selectAllEl = _$('prod-select-all');
+    if (selectAllEl) {
+      const visibleIds = visible.map(p => String(p.id));
+      const selectedVisible = visibleIds.filter(id => _selectedIds.has(id)).length;
+      selectAllEl.checked = visibleIds.length > 0 && selectedVisible === visibleIds.length;
+      selectAllEl.indeterminate = selectedVisible > 0 && selectedVisible < visibleIds.length;
+      selectAllEl.disabled = visibleIds.length === 0;
+    }
+
+    const countEl = _$('prod-selected-count');
+    if (countEl) {
+      countEl.textContent = `${_selectedIds.size} selected`;
+    }
+
+    const bulkWrap = _$('prod-bulk-actions');
+    if (bulkWrap) {
+      bulkWrap.classList.toggle('has-selection', _selectedIds.size > 0);
+    }
+
+    const delSelectedBtn = _$('btn-delete-selected');
+    if (delSelectedBtn) {
+      delSelectedBtn.disabled = _selectedIds.size === 0;
+      delSelectedBtn.textContent = _selectedIds.size > 0
+        ? `🗑️ Delete Selected (${_selectedIds.size})`
+        : '🗑️ Delete Selected';
+    }
+
+    document.querySelectorAll('.prod-row').forEach(tr => {
+      const pid = tr.dataset.prodId;
+      const checked = pid ? _selectedIds.has(String(pid)) : false;
+      tr.classList.toggle('prod-row-checked', checked);
+      const cb = tr.querySelector('.prod-row-checkbox');
+      if (cb) cb.checked = checked;
+    });
+  }
+
+  function _syncSearchResults() {
+    if (typeof ProductSearch !== 'undefined' && typeof ProductSearch.setProducts === 'function' && typeof DB !== 'undefined' && DB.Products) {
+      ProductSearch.setProducts(DB.Products.all());
+    }
+  }
+
   /* ══════════════════════════════════════════════════════════════
      RENDER TABLE
      ══════════════════════════════════════════════════════════════ */
@@ -108,7 +159,7 @@ const ProductsPage = (() => {
       return s <= min;
     }).length;
 
-    const setElText = (id, val) => { const el = _$(id); if (el) el.textContent = val; };
+    const setElText = (id, val) => { const el = _$(id); if (el) el.textContent = String(val); };
     setElText('stat-total-products', totalProducts);
     setElText('stat-total-stock', totalStock.toLocaleString('en-IN'));
     setElText('stat-low-stock', lowStockCount);
@@ -119,7 +170,7 @@ const ProductsPage = (() => {
     if (products.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="14" style="text-align:center;padding:40px 16px;color:#64748b;">
+          <td colspan="15" style="text-align:center;padding:40px 16px;color:#64748b;">
             <div style="font-size:1.1rem;font-weight:600;margin-bottom:6px;">
               ${_searchQuery ? `No products match "${_esc(_searchQuery)}"` : 'No products in catalogue'}
             </div>
@@ -128,15 +179,28 @@ const ProductsPage = (() => {
             </div>
           </td>
         </tr>`;
+      _syncSelectionUI(products);
       return;
     }
 
     tbody.innerHTML = products.map(p => {
-      const sellPrice = (parseFloat(p.rate) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      const buyPrice  = (parseFloat(p.purchasePrice) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const hasSell = p.rate !== null && p.rate !== undefined && p.rate !== '' && !isNaN(Number(p.rate));
+      const hasBuy  = p.purchasePrice !== null && p.purchasePrice !== undefined && p.purchasePrice !== '' && !isNaN(Number(p.purchasePrice));
+      const hasGst  = p.gst !== null && p.gst !== undefined && p.gst !== '' && !isNaN(Number(p.gst));
+      const isChecked = _selectedIds.has(String(p.id));
+      const sellHtml = hasSell
+        ? `₹ ${Number(p.rate).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        : `<span style="color:#b45309;font-size:0.75rem;font-weight:700">Not set</span>`;
+      const buyHtml = hasBuy
+        ? `₹ ${Number(p.purchasePrice).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        : `<span style="color:#94a3b8;font-size:0.75rem">—</span>`;
+      const gstHtml = hasGst ? `${p.gst}%` : `<span style="color:#94a3b8">—</span>`;
 
       return `
-        <tr class="prod-row ${p.id === _selectedId ? 'prod-row-selected' : ''}" data-prod-id="${_esc(p.id)}">
+        <tr class="prod-row ${p.id === _selectedId ? 'prod-row-selected' : ''} ${isChecked ? 'prod-row-checked' : ''}" data-prod-id="${_esc(p.id)}">
+          <td class="prod-chk-cell" style="text-align:center;">
+            <input type="checkbox" class="prod-row-checkbox" data-id="${_esc(p.id)}" ${isChecked ? 'checked' : ''} aria-label="Select ${_esc(p.name)}" />
+          </td>
           <td><span style="background:#e2e8f0;padding:2px 8px;border-radius:4px;font-family:monospace;font-weight:600;font-size:0.82rem;">${_esc(p.id)}</span></td>
           <td style="font-weight:600;color:#0f172a;">${_esc(p.name)}</td>
           <td>${_esc(p.model || '—')}</td>
@@ -144,9 +208,9 @@ const ProductsPage = (() => {
           <td><span style="background:#f1f5f9;border:1px solid #cbd5e1;padding:2px 8px;border-radius:6px;font-size:0.8rem;">${_esc(p.category || '—')}</span></td>
           <td>${_esc(p.hsn || '—')}</td>
           <td>${_esc(p.unit || '—')}</td>
-          <td style="text-align:right;">₹ ${buyPrice}</td>
-          <td style="text-align:right;font-weight:600;color:#0f172a;">₹ ${sellPrice}</td>
-          <td style="text-align:center;">${p.gst || 0}%</td>
+          <td style="text-align:right;">${buyHtml}</td>
+          <td style="text-align:right;font-weight:600;color:#0f172a;">${sellHtml}</td>
+          <td style="text-align:center;">${gstHtml}</td>
           <td style="text-align:right;font-weight:600;">${p.stock ?? 0}</td>
           <td style="text-align:right;color:#64748b;">${p.minStock ?? 10}</td>
           <td style="text-align:center;">${_stockBadge(p)}</td>
@@ -165,28 +229,37 @@ const ProductsPage = (() => {
         </tr>`;
     }).join('');
 
+    _syncSelectionUI(products);
+
     /* Table rows and action buttons are handled via event delegation in render() */
   }
 
   /* ══════════════════════════════════════════════════════════════
-     DELETE PRODUCT CONFIRMATION MODAL
+     DELETE / ARCHIVE PRODUCT CONFIRMATION MODALS (SINGLE & BULK)
      ══════════════════════════════════════════════════════════════ */
   function _confirmDelete(id) {
     const p = (typeof DB !== 'undefined' && DB.Products) ? DB.Products.find(id) : null;
     const name = p?.name || 'this product';
+    const isRef = (typeof DB !== 'undefined' && DB.Products?.isReferencedByBills) ? DB.Products.isReferencedByBills(id) : false;
+
+    const stale = _$('prod-confirm-modal');
+    if (stale) stale.remove();
 
     const overlay = document.createElement('div');
     overlay.id = 'prod-confirm-modal';
     overlay.className = 'prod-modal-overlay';
     overlay.innerHTML = `
-      <div class="prod-modal" style="max-width:400px;padding:24px;border-radius:12px;background:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.2);">
-        <h3 style="margin-top:0;margin-bottom:12px;font-size:1.15rem;color:#0f172a;">⚠️ Delete Product?</h3>
-        <p style="margin-bottom:20px;color:#475569;font-size:0.9rem;line-height:1.4;">
+      <div class="prod-modal" style="max-width:420px;padding:24px;border-radius:12px;background:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.2);">
+        <h3 style="margin-top:0;margin-bottom:12px;font-size:1.15rem;color:#0f172a;">⚠️ ${isRef ? 'Archive Product?' : 'Delete Product?'}</h3>
+        <p style="margin-bottom:12px;color:#475569;font-size:0.9rem;line-height:1.4;">
           Are you sure you want to delete <strong>"${_esc(name)}"</strong> (${_esc(id)})?
         </p>
-        <div style="display:flex;justify-content:flex-end;gap:10px;">
+        ${isRef ? `<p style="margin-bottom:18px;padding:10px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;color:#92400e;font-size:0.82rem;line-height:1.4;">
+          <strong>Historical Bill Protection:</strong> This product appears on saved invoices, so it will be archived (hidden from catalogue &amp; billing search) while keeping all historical invoice and audit records intact.
+        </p>` : ''}
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
           <button id="btn-cancel-delete" style="padding:8px 16px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-weight:600;">Cancel</button>
-          <button id="btn-confirm-delete" style="padding:8px 16px;border-radius:6px;border:none;background:#ef4444;color:#fff;cursor:pointer;font-weight:600;">Delete</button>
+          <button id="btn-confirm-delete" style="padding:8px 16px;border-radius:6px;border:none;background:#ef4444;color:#fff;cursor:pointer;font-weight:600;">${isRef ? 'Archive Product' : 'Delete'}</button>
         </div>
       </div>`;
 
@@ -198,14 +271,159 @@ const ProductsPage = (() => {
     overlay.addEventListener('click', (e) => { if (e.target === overlay) closeConfirm(); });
 
     _$('btn-confirm-delete')?.addEventListener('click', () => {
+      let res = { success: true, archivedCount: 0, deletedCount: 1 };
       if (typeof DB !== 'undefined' && DB.Products) {
-        DB.Products.remove(id);
+        res = DB.Products.removeBulk ? DB.Products.removeBulk([id]) : (DB.Products.remove(id) || res);
       }
+      if (!res || res.success === false) {
+        _showToast(res?.error || 'Could not delete product', 'error', 2800);
+        return;
+      }
+      _selectedIds.delete(String(id));
       if (_selectedId === id) _selectedId = null;
       closeConfirm();
-      _showToast("Product deleted successfully", "success", 2000);
+      _syncSearchResults();
+      _showToast(res.archivedCount > 0 ? 'Product archived (historical bills preserved)' : 'Product deleted successfully', 'success', 2200);
       _renderTable();
       _$('prod-search-input')?.focus();
+    });
+  }
+
+  function _confirmBulkDelete(ids) {
+    const cleanIds = Array.from(new Set((ids || []).map(x => String(x)).filter(Boolean)));
+    if (cleanIds.length === 0) return;
+
+    const allProds = (typeof DB !== 'undefined' && DB.Products) ? DB.Products.all() : [];
+    const prodMap = new Map(allProds.map(p => [String(p.id), p]));
+    const selectedItems = cleanIds.map(id => prodMap.get(id)).filter(Boolean);
+    if (selectedItems.length === 0) return;
+
+    let refCount = 0;
+    selectedItems.forEach(p => {
+      if (typeof DB !== 'undefined' && DB.Products?.isReferencedByBills && DB.Products.isReferencedByBills(p.id)) {
+        refCount++;
+      }
+    });
+    const unrefCount = selectedItems.length - refCount;
+
+    const stale = _$('prod-confirm-modal');
+    if (stale) stale.remove();
+
+    const previewNames = selectedItems.slice(0, 4).map(p => `<li>${_esc(p.name)} <span style="color:#64748b;font-family:monospace">(${_esc(p.id)})</span></li>`).join('');
+    const moreText = selectedItems.length > 4 ? `<li>…and ${selectedItems.length - 4} more product(s)</li>` : '';
+
+    const overlay = document.createElement('div');
+    overlay.id = 'prod-confirm-modal';
+    overlay.className = 'prod-modal-overlay';
+    overlay.innerHTML = `
+      <div class="prod-modal" style="max-width:460px;padding:24px;border-radius:12px;background:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.2);">
+        <h3 style="margin-top:0;margin-bottom:10px;font-size:1.15rem;color:#0f172a;">⚠️ Delete ${selectedItems.length} Selected Product${selectedItems.length !== 1 ? 's' : ''}?</h3>
+        <p style="margin-bottom:10px;color:#475569;font-size:0.9rem;line-height:1.4;">
+          You have selected <strong>${selectedItems.length} product${selectedItems.length !== 1 ? 's' : ''}</strong> for removal:
+        </p>
+        <ul style="margin:0 0 12px 18px;padding:0;color:#334155;font-size:0.84rem;line-height:1.5;">
+          ${previewNames}
+          ${moreText}
+        </ul>
+        ${refCount > 0 ? `<div style="margin-bottom:16px;padding:10px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;color:#92400e;font-size:0.82rem;line-height:1.4;">
+          <strong>Historical Data Protection:</strong> ${refCount} selected product${refCount !== 1 ? 's are' : ' is'} referenced by saved bills and will be <strong>archived</strong> safely (invoice &amp; stock history preserved)${unrefCount > 0 ? `; ${unrefCount} unreferenced product${unrefCount !== 1 ? 's' : ''} will be deleted` : ''}.
+        </div>` : ''}
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+          <button id="btn-cancel-delete" style="padding:8px 16px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-weight:600;">Cancel</button>
+          <button id="btn-confirm-delete" style="padding:8px 16px;border-radius:6px;border:none;background:#ef4444;color:#fff;cursor:pointer;font-weight:600;">Confirm Delete (${selectedItems.length})</button>
+        </div>
+      </div>`;
+
+    document.body.appendChild(overlay);
+
+    const closeConfirm = () => overlay.remove();
+    _$('btn-cancel-delete')?.addEventListener('click', closeConfirm);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeConfirm(); });
+
+    _$('btn-confirm-delete')?.addEventListener('click', () => {
+      if (typeof DB === 'undefined' || !DB.Products?.removeBulk) {
+        closeConfirm();
+        _showToast('Bulk deletion API unavailable', 'error', 2600);
+        return;
+      }
+      const res = DB.Products.removeBulk(cleanIds);
+      if (!res || !res.success) {
+        closeConfirm();
+        _showToast(res?.error || 'Bulk delete failed — changes rolled back', 'error', 3000);
+        return;
+      }
+
+      cleanIds.forEach(cid => {
+        _selectedIds.delete(cid);
+        if (String(_selectedId) === cid) _selectedId = null;
+      });
+      closeConfirm();
+      _syncSearchResults();
+      _renderTable();
+
+      const parts = [];
+      if (res.deletedCount > 0) parts.push(`${res.deletedCount} deleted`);
+      if (res.archivedCount > 0) parts.push(`${res.archivedCount} archived (historical bills preserved)`);
+      _showToast(parts.length ? `✅ ${parts.join(', ')}` : 'Products updated', 'success', 3000);
+      _$('prod-search-input')?.focus();
+    });
+  }
+
+  function _confirmFixPipeUnits() {
+    if (typeof DB === 'undefined' || !DB.Products?.fixPipeUnitsToMetre) {
+      _showToast('Pipe unit correction helper unavailable', 'error', 2400);
+      return;
+    }
+    const preview = DB.Products.fixPipeUnitsToMetre({ dryRun: true, includeArchived: false });
+    if (!preview.success || preview.count === 0) {
+      _showToast('All pipe products already use the "Metre" unit.', 'info', 2500);
+      return;
+    }
+
+    const stale = _$('prod-confirm-modal');
+    if (stale) stale.remove();
+
+    const listHtml = preview.matches.slice(0, 6).map(m =>
+      `<li>${_esc(m.name)} <span style="color:#64748b">(${_esc(m.oldUnit)} → <strong>Metre</strong>)</span></li>`
+    ).join('');
+    const extraHtml = preview.count > 6 ? `<li>…and ${preview.count - 6} more pipe product(s)</li>` : '';
+
+    const overlay = document.createElement('div');
+    overlay.id = 'prod-confirm-modal';
+    overlay.className = 'prod-modal-overlay';
+    overlay.innerHTML = `
+      <div class="prod-modal" style="max-width:460px;padding:24px;border-radius:12px;background:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.2);">
+        <h3 style="margin-top:0;margin-bottom:10px;font-size:1.12rem;color:#0f172a;">📏 Update ${preview.count} Pipe Unit${preview.count !== 1 ? 's' : ''} to Metre?</h3>
+        <p style="margin-bottom:10px;color:#475569;font-size:0.88rem;line-height:1.4;">
+          The following pipe products currently use an incorrect unit and will be updated to <strong>Metre</strong>:
+        </p>
+        <ul style="margin:0 0 12px 18px;padding:0;color:#334155;font-size:0.82rem;line-height:1.5;">
+          ${listHtml}
+          ${extraHtml}
+        </ul>
+        <p style="margin-bottom:16px;padding:9px 11px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;color:#166534;font-size:0.8rem;">
+          Selling prices, purchase prices, stock quantities, HSN, GST, fittings, and historical bills remain completely unchanged.
+        </p>
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button id="btn-cancel-delete" style="padding:8px 16px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-weight:600;">Cancel</button>
+          <button id="btn-confirm-pipe-fix" style="padding:8px 16px;border-radius:6px;border:none;background:#0f172a;color:#f59e0b;cursor:pointer;font-weight:700;">Update to Metre (${preview.count})</button>
+        </div>
+      </div>`;
+
+    document.body.appendChild(overlay);
+    const closeFn = () => overlay.remove();
+    _$('btn-cancel-delete')?.addEventListener('click', closeFn);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeFn(); });
+    _$('btn-confirm-pipe-fix')?.addEventListener('click', () => {
+      const res = DB.Products.fixPipeUnitsToMetre({ includeArchived: false });
+      closeFn();
+      if (res && res.success) {
+        _syncSearchResults();
+        _renderTable();
+        _showToast(`✅ Updated ${res.correctedCount} pipe product(s) to Metre`, 'success', 2800);
+      } else {
+        _showToast(res?.error || 'Failed to update pipe units', 'error', 2800);
+      }
     });
   }
 
@@ -217,10 +435,13 @@ const ProductsPage = (() => {
 
     const catOpts = CATEGORIES.map(c =>
       `<option value="${_esc(c)}" ${p?.category === c ? 'selected' : ''}>${_esc(c)}</option>`).join('');
-    const unitOpts = UNITS.map(u =>
+    const unitList = (p?.unit && !UNITS.includes(p.unit)) ? [p.unit, ...UNITS] : UNITS;
+    const unitOpts = unitList.map(u =>
       `<option value="${_esc(u)}" ${p?.unit === u ? 'selected' : ''}>${_esc(u)}</option>`).join('');
-    const gstOpts = GST_RATES.map(r =>
-      `<option value="${r}" ${Number(p?.gst) === r ? 'selected' : ''}>${r}%</option>`).join('');
+    const hasExistingGst = p?.gst !== null && p?.gst !== undefined && p?.gst !== '' && !isNaN(Number(p?.gst));
+    const gstList = (hasExistingGst && !GST_RATES.includes(Number(p.gst))) ? [...GST_RATES, Number(p.gst)] : GST_RATES;
+    const gstOpts = gstList.map(r =>
+      `<option value="${r}" ${hasExistingGst && Number(p.gst) === r ? 'selected' : ''}>${r}%</option>`).join('');
 
     const overlay = document.createElement('div');
     overlay.id = 'prod-modal-overlay';
@@ -281,18 +502,21 @@ const ProductsPage = (() => {
               </div>
               <div class="form-field">
                 <label for="pf-gst">GST Percentage</label>
-                <select id="pf-gst">${gstOpts}</select>
+                <select id="pf-gst">
+                  <option value="" ${!hasExistingGst ? 'selected' : ''}>Not set…</option>
+                  ${gstOpts}
+                </select>
               </div>
               <div class="form-field">
                 <label for="pf-purchase">Purchase Price (₹)</label>
-                <input id="pf-purchase" type="number" min="0" step="0.01" placeholder="0.00" value="${p?.purchasePrice || ''}" />
+                <input id="pf-purchase" type="number" min="0" step="0.01" placeholder="Not set" value="${p?.purchasePrice ?? ''}" />
               </div>
             </div>
 
             <div class="form-row">
               <div class="form-field">
                 <label for="pf-price">Selling Price (₹) <span class="req" style="color:#ef4444;">*</span></label>
-                <input id="pf-price" type="number" min="0.01" step="0.01" placeholder="0.00" value="${p?.rate || ''}" />
+                <input id="pf-price" type="number" min="0.01" step="0.01" placeholder="Not set" value="${p?.rate ?? ''}" />
               </div>
             </div>
 
@@ -389,11 +613,13 @@ const ProductsPage = (() => {
     const category     = _$('pf-category')?.value  || '';
     const hsnVal       = (_$('pf-hsn')?.value      || '').trim();
     const unitVal      = _$('pf-unit')?.value      || '';
-    const gst          = parseFloat(_$('pf-gst')?.value)      || 0;
-    const purchasePrice= parseFloat(_$('pf-purchase')?.value) || 0;
+    const gstRaw       = _$('pf-gst')?.value;
+    const gst          = (gstRaw === '' || gstRaw === null || gstRaw === undefined) ? null : parseFloat(gstRaw);
+    const purchaseRaw  = _$('pf-purchase')?.value;
+    const purchasePrice= (purchaseRaw === '' || purchaseRaw === null || purchaseRaw === undefined) ? null : parseFloat(purchaseRaw);
     const priceRaw     = _$('pf-price')?.value;
     const stockRaw     = _$('pf-stock')?.value;
-    const rate         = parseFloat(priceRaw);
+    const rate         = (priceRaw === '' || priceRaw === null || priceRaw === undefined) ? null : parseFloat(priceRaw);
     const stock        = parseFloat(stockRaw);
     const minStock     = parseFloat(_$('pf-minstock')?.value) || 10;
 
@@ -402,14 +628,23 @@ const ProductsPage = (() => {
     if (!nameVal || nameVal.length < 2) {
       errs.push({ id: 'pf-name', msg: 'Product name minimum 2 characters required' });
     }
-    if (!hsnVal) {
-      errs.push({ id: 'pf-hsn', msg: 'HSN code is required' });
-    }
-    if (!priceRaw || isNaN(rate) || rate <= 0) {
-      errs.push({ id: 'pf-price', msg: 'Selling price is required' });
-    }
-    if (!unitVal) {
-      errs.push({ id: 'pf-unit', msg: 'Unit is required' });
+    if (!editId) {
+      if (!hsnVal) {
+        errs.push({ id: 'pf-hsn', msg: 'HSN code is required' });
+      }
+      if (!priceRaw || isNaN(rate) || rate <= 0) {
+        errs.push({ id: 'pf-price', msg: 'Selling price is required' });
+      }
+      if (!unitVal) {
+        errs.push({ id: 'pf-unit', msg: 'Unit is required' });
+      }
+    } else {
+      if (priceRaw !== '' && priceRaw !== null && (isNaN(rate) || rate < 0)) {
+        errs.push({ id: 'pf-price', msg: 'Selling price must be 0 or greater' });
+      }
+      if (purchaseRaw !== '' && purchaseRaw !== null && (isNaN(purchasePrice) || purchasePrice < 0)) {
+        errs.push({ id: 'pf-purchase', msg: 'Purchase price must be 0 or greater' });
+      }
     }
     if (stockRaw === '' || stockRaw === null || stockRaw === undefined || isNaN(stock)) {
       errs.push({ id: 'pf-stock', msg: 'Opening stock is required' });
@@ -456,6 +691,7 @@ const ProductsPage = (() => {
     }
 
     _closeModal();
+    _syncSearchResults();
     _renderTable();
     setTimeout(() => _$('prod-search-input')?.focus(), 180);
   }
@@ -475,6 +711,12 @@ const ProductsPage = (() => {
         </div>
         <div class="prod-header-right">
           <span class="prod-count-pill" id="prod-count-pill">— products</span>
+          <button class="qa-btn qa-btn-secondary" id="btn-fix-pipe-units" title="Correct any existing pipe products to Metre unit" style="padding:8px 12px;border-radius:8px;border:1.5px solid #cbd5e1;background:#ffffff;color:#0f172a;font-weight:700;cursor:pointer">
+            📏 Fix Pipe Units
+          </button>
+          <button class="qa-btn qa-btn-secondary" id="btn-import-products" style="padding:8px 14px;border-radius:8px;border:1.5px solid #cbd5e1;background:#ffffff;color:#0f172a;font-weight:700;cursor:pointer">
+            📥 Import Products
+          </button>
           <button class="btn-add-product" id="btn-add-product">
             ＋ Add Product
             <span class="btn-shortcut-tag">[F3]</span>
@@ -510,6 +752,12 @@ const ProductsPage = (() => {
           <button class="clear-search-btn" id="btn-clear-search" style="display:none" aria-label="Clear search">✕</button>
         </div>
         <div class="prod-toolbar-right">
+          <div class="prod-bulk-actions" id="prod-bulk-actions">
+            <span class="prod-selected-count" id="prod-selected-count">0 selected</span>
+            <button type="button" class="btn-delete-selected" id="btn-delete-selected" disabled title="Delete selected products">
+              🗑️ Delete Selected
+            </button>
+          </div>
           <div class="prod-shortcut-hints">
             <span class="prod-shortcut-hint"><kbd>F3</kbd> Add</span>
             <span class="prod-shortcut-hint"><kbd>F4</kbd> Edit Selected</span>
@@ -524,6 +772,9 @@ const ProductsPage = (() => {
           <table class="prod-table">
             <thead>
               <tr>
+                <th style="width:38px;text-align:center;">
+                  <input type="checkbox" id="prod-select-all" aria-label="Select all visible products" title="Select all visible products" />
+                </th>
                 <th>Code</th>
                 <th>Product Name</th>
                 <th>Model</th>
@@ -565,6 +816,7 @@ const ProductsPage = (() => {
 
     _searchQuery = '';
     _selectedId  = null;
+    _selectedIds.clear();
 
     container.innerHTML = '';
     container.style.padding  = '0';
@@ -576,10 +828,46 @@ const ProductsPage = (() => {
     container.appendChild(page);
 
     _$('btn-add-product')?.addEventListener('click', () => _openModal(null));
+    _$('btn-fix-pipe-units')?.addEventListener('click', () => _confirmFixPipeUnits());
+    _$('btn-import-products')?.addEventListener('click', () => _openImportModal());
+    _$('btn-delete-selected')?.addEventListener('click', () => {
+      if (_selectedIds.size > 0) _confirmBulkDelete(Array.from(_selectedIds));
+    });
+
+    _$('prod-select-all')?.addEventListener('change', (e) => {
+      const checked = Boolean(e.target.checked);
+      const visible = _getProducts();
+      visible.forEach(p => {
+        if (checked) _selectedIds.add(String(p.id));
+        else _selectedIds.delete(String(p.id));
+      });
+      _syncSelectionUI(visible);
+    });
 
     const tbody = _$('prod-table-body');
     if (tbody) {
+      tbody.addEventListener('change', (e) => {
+        const chk = e.target.closest('.prod-row-checkbox');
+        if (!chk) return;
+        const pid = String(chk.dataset.id || chk.closest('.prod-row')?.dataset.prodId || '');
+        if (!pid) return;
+        if (chk.checked) _selectedIds.add(pid);
+        else _selectedIds.delete(pid);
+        _syncSelectionUI();
+      });
+
       tbody.addEventListener('click', (e) => {
+        const chk = e.target.closest('.prod-row-checkbox');
+        if (chk) {
+          e.stopPropagation();
+          const pid = String(chk.dataset.id || chk.closest('.prod-row')?.dataset.prodId || '');
+          if (pid && !e.target._handledChange) {
+            if (chk.checked) _selectedIds.add(pid);
+            else _selectedIds.delete(pid);
+            _syncSelectionUI();
+          }
+          return;
+        }
         const editBtn = e.target.closest('.action-edit');
         if (editBtn) {
           e.stopPropagation();
@@ -638,10 +926,12 @@ const ProductsPage = (() => {
         if (_$('prod-modal-overlay') || _$('prod-confirm-modal')) return;
         const a = document.activeElement;
         if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
-        if (_selectedId) {
+        if (_selectedIds.size > 0) {
+          _confirmBulkDelete(Array.from(_selectedIds));
+        } else if (_selectedId) {
           _confirmDelete(_selectedId);
         } else {
-          _showToast('Click a product row to select it first', 'info', 2000);
+          _showToast('Click a product row or check items to delete first', 'info', 2000);
         }
       });
 
@@ -654,6 +944,315 @@ const ProductsPage = (() => {
     setTimeout(() => sinp?.focus(), 80);
   }
 
-  return { render };
+  function _openImportModal() {
+    const stale = document.getElementById('import-products-modal-overlay');
+    if (stale) stale.remove();
+
+    let _reviewRows = [];
+
+    const overlay = document.createElement('div');
+    overlay.id = 'import-products-modal-overlay';
+    overlay.className = 'prod-modal-overlay';
+    overlay.innerHTML = /* html */`
+      <div class="prod-modal" role="dialog" aria-modal="true" style="max-width:1140px;width:96vw;max-height:90vh;display:flex;flex-direction:column">
+        <div class="prod-modal-header" style="background:#0f172a">
+          <h2>📥 Import Product Catalogue (Excel / CSV / Text PDF)</h2>
+          <button class="modal-close-btn" id="imp-modal-close">✕</button>
+        </div>
+        <div class="prod-modal-body" style="padding:18px 22px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <label class="qa-btn qa-btn-primary" style="cursor:pointer;padding:7px 14px;border-radius:6px;background:#0f172a;color:#f59e0b;font-weight:700;font-size:0.82rem">
+                📄 Select File (.xlsx, .csv, .pdf)
+                <input type="file" id="imp-file-input" accept=".xlsx,.csv,.pdf" style="display:none" />
+              </label>
+              <span id="imp-file-name" style="font-size:0.8rem;color:#475569;font-weight:600">No file selected</span>
+            </div>
+            <div style="font-size:0.74rem;color:#64748b">
+              Supports Excel (.xlsx), CSV (.csv), and text-based PDF. Purchase Price, Selling Price, HSN Code &amp; GST Rate are optional during import (missing fields show warnings and stay blank until filled).
+            </div>
+          </div>
+
+          <div id="imp-status-banner" style="display:none;padding:10px 14px;border-radius:8px;font-size:0.82rem"></div>
+
+          <div id="imp-review-wrap" style="display:none;flex-direction:column;gap:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <div id="imp-counts-bar" style="display:flex;gap:8px;flex-wrap:wrap;font-size:0.78rem"></div>
+              <div style="display:flex;gap:8px">
+                <button type="button" id="imp-btn-skip-dups" style="padding:4px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:0.75rem;font-weight:600;cursor:pointer">Skip All Duplicates</button>
+                <button type="button" id="imp-btn-upd-dups" style="padding:4px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:0.75rem;font-weight:600;cursor:pointer">Update Existing Matches</button>
+              </div>
+            </div>
+            <div style="overflow-x:auto;border:1px solid #cbd5e1;border-radius:8px;max-height:46vh">
+              <table class="prod-table" style="font-size:0.76rem;min-width:1040px">
+                <thead>
+                  <tr>
+                    <th>Action</th>
+                    <th>Code</th>
+                    <th>Product Name *</th>
+                    <th>HSN</th>
+                    <th>Brand</th>
+                    <th>Model</th>
+                    <th>Category</th>
+                    <th>Unit</th>
+                    <th>Purchase ₹</th>
+                    <th>Selling ₹</th>
+                    <th>GST %</th>
+                    <th>Stock</th>
+                    <th>Update Stock?</th>
+                    <th>Notes / Flags</th>
+                  </tr>
+                </thead>
+                <tbody id="imp-review-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="prod-modal-footer" style="justify-content:space-between;align-items:center">
+          <span style="font-size:0.75rem;color:#64748b">Review and edit extracted values before confirming import. Existing stock stays preserved on updates unless checked.</span>
+          <div style="display:flex;gap:10px">
+            <button class="modal-btn modal-btn-cancel" id="imp-modal-cancel">Cancel</button>
+            <button class="modal-btn" id="imp-confirm-btn" disabled style="background:#0f172a;color:#f59e0b;opacity:0.5">Confirm Import</button>
+          </div>
+        </div>
+      </div>`;
+
+    document.body.appendChild(overlay);
+
+    const closeFn = () => {
+      if (overlay._kh) document.removeEventListener('keydown', overlay._kh);
+      overlay.remove();
+    };
+    _$('imp-modal-close')?.addEventListener('click', closeFn);
+    _$('imp-modal-cancel')?.addEventListener('click', closeFn);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeFn(); });
+    overlay._kh = (e) => { if (e.key === 'Escape') closeFn(); };
+    document.addEventListener('keydown', overlay._kh);
+
+    const _recomputeStats = () => {
+      let newCount = 0, updCount = 0, skipCount = 0, invCount = 0;
+      const isBlank = (v) => v === '' || v === null || v === undefined;
+
+      _reviewRows.forEach((r, idx) => {
+        const errs = [];
+        const warns = [];
+
+        if (!r.name || String(r.name).trim().length < 2) errs.push('Missing Name');
+
+        if (isBlank(r.rate)) {
+          warns.push('Missing Selling Price');
+        } else {
+          const rateNum = Number(r.rate);
+          if (!Number.isFinite(rateNum) || rateNum < 0) errs.push('Invalid Selling Price');
+        }
+
+        if (isBlank(r.purchasePrice)) {
+          warns.push('Missing Purchase Price');
+        } else {
+          const pNum = Number(r.purchasePrice);
+          if (!Number.isFinite(pNum) || pNum < 0) errs.push('Invalid Purchase Price');
+        }
+
+        if (!isBlank(r.purchasePrice) && !isBlank(r.rate) &&
+            Number.isFinite(Number(r.purchasePrice)) && Number.isFinite(Number(r.rate)) &&
+            Number(r.purchasePrice) > Number(r.rate)) {
+          warns.push('Cost > Selling Price');
+        }
+
+        if (!String(r.hsn || '').trim()) warns.push('Missing HSN');
+
+        if (isBlank(r.gst)) {
+          warns.push('Missing GST');
+        } else {
+          const gNum = Number(r.gst);
+          if (!Number.isFinite(gNum) || gNum < 0 || gNum > 50) errs.push('Invalid GST %');
+        }
+
+        if (!isBlank(r.stock)) {
+          const sNum = Number(r.stock);
+          if (!Number.isFinite(sNum) || sNum < 0) errs.push('Invalid Stock');
+        }
+
+        r.errors = errs;
+        r.warnings = warns;
+
+        if (r.action === 'skip') skipCount++;
+        else {
+          if (errs.length > 0) invCount++;
+          else if (r.action === 'update') updCount++;
+          else newCount++;
+        }
+
+        const noteCell = overlay.querySelector(`tr[data-imp-idx="${idx}"] .imp-notes-cell`);
+        if (noteCell) {
+          const notes = [
+            ...(r.matchReason ? [`🔁 ${r.matchReason} (${r.targetId || ''})`] : []),
+            ...errs.map(e => `❌ ${e}`),
+            ...warns.map(w => `⚠️ ${w}`),
+          ].join(' · ');
+          noteCell.textContent = notes || '✓ Ready';
+        }
+      });
+
+      const bar = _$('imp-counts-bar');
+      if (bar) {
+        bar.innerHTML = `
+          <span style="background:#dcfce7;color:#166534;padding:3px 10px;border-radius:99px;font-weight:700">New: <strong id="imp-count-new">${newCount}</strong></span>
+          <span style="background:#dbeafe;color:#1e40af;padding:3px 10px;border-radius:99px;font-weight:700">Updated: <strong id="imp-count-updated">${updCount}</strong></span>
+          <span style="background:#f1f5f9;color:#475569;padding:3px 10px;border-radius:99px;font-weight:700">Skipped: <strong id="imp-count-skipped">${skipCount}</strong></span>
+          <span style="background:${invCount > 0 ? '#fee2e2' : '#f1f5f9'};color:${invCount > 0 ? '#991b1b' : '#475569'};padding:3px 10px;border-radius:99px;font-weight:700">Invalid: <strong id="imp-count-invalid">${invCount}</strong></span>`;
+      }
+      const confirmBtn = _$('imp-confirm-btn');
+      if (confirmBtn) {
+        const canConfirm = (newCount + updCount > 0) && invCount === 0;
+        confirmBtn.disabled = !canConfirm;
+        confirmBtn.style.opacity = canConfirm ? '1' : '0.5';
+      }
+    };
+
+    const _renderReviewRows = () => {
+      _recomputeStats();
+      const tbody = _$('imp-review-tbody');
+      if (!tbody) return;
+      tbody.innerHTML = _reviewRows.map((r, i) => {
+        const hasErr = r.action !== 'skip' && r.errors.length > 0;
+        const hasWarn = r.warnings.length > 0 || r.duplicateMatch;
+        const bg = hasErr ? '#fef2f2' : (r.duplicateMatch ? '#fffbeb' : '#ffffff');
+        const notes = [
+          ...(r.matchReason ? [`🔁 ${r.matchReason} (${r.targetId || ''})`] : []),
+          ...r.errors.map(e => `❌ ${e}`),
+          ...r.warnings.map(w => `⚠️ ${w}`),
+        ].join(' · ');
+
+        return `
+          <tr data-imp-idx="${i}" style="background:${bg}">
+            <td>
+              <select class="imp-field" data-idx="${i}" data-field="action" style="padding:3px 5px;font-size:0.74rem">
+                <option value="add" ${r.action==='add'?'selected':''}>Add New</option>
+                ${r.targetId ? `<option value="update" ${r.action==='update'?'selected':''}>Update Existing</option>` : ''}
+                <option value="skip" ${r.action==='skip'?'selected':''}>Skip</option>
+              </select>
+            </td>
+            <td><input class="imp-field" data-idx="${i}" data-field="productCode" value="${_esc(r.productCode)}" style="width:76px;font-family:monospace;padding:3px 5px" /></td>
+            <td><input class="imp-field" data-idx="${i}" data-field="name" value="${_esc(r.name)}" style="width:155px;padding:3px 5px" /></td>
+            <td><input class="imp-field" data-idx="${i}" data-field="hsn" value="${_esc(r.hsn)}" placeholder="Missing" style="width:68px;padding:3px 5px;border-color:${!r.hsn ? '#f59e0b' : '#cbd5e1'}" /></td>
+            <td><input class="imp-field" data-idx="${i}" data-field="brand" value="${_esc(r.brand)}" style="width:78px;padding:3px 5px" /></td>
+            <td><input class="imp-field" data-idx="${i}" data-field="model" value="${_esc(r.model)}" style="width:78px;padding:3px 5px" /></td>
+            <td><input class="imp-field" data-idx="${i}" data-field="category" value="${_esc(r.category)}" style="width:82px;padding:3px 5px" /></td>
+            <td><input class="imp-field" data-idx="${i}" data-field="unit" value="${_esc(r.unit)}" style="width:60px;padding:3px 5px" /></td>
+            <td><input class="imp-field" type="number" step="0.01" data-idx="${i}" data-field="purchasePrice" value="${r.purchasePrice === '' || r.purchasePrice === null || Number.isNaN(r.purchasePrice) ? '' : r.purchasePrice}" placeholder="Optional" style="width:72px;padding:3px 5px;border-color:${r.purchasePrice===''||r.purchasePrice===null ? '#f59e0b' : '#cbd5e1'}" /></td>
+            <td><input class="imp-field" type="number" step="0.01" data-idx="${i}" data-field="rate" value="${r.rate === '' || r.rate === null || Number.isNaN(r.rate) ? '' : r.rate}" placeholder="Optional" style="width:72px;padding:3px 5px;border-color:${r.rate===''||r.rate===null ? '#f59e0b' : '#cbd5e1'}" /></td>
+            <td><input class="imp-field" type="number" step="0.01" data-idx="${i}" data-field="gst" value="${r.gst === '' || r.gst === null || Number.isNaN(r.gst) ? '' : r.gst}" placeholder="Optional" style="width:58px;padding:3px 5px;border-color:${r.gst===''||r.gst===null ? '#f59e0b' : '#cbd5e1'}" /></td>
+            <td><input class="imp-field" type="number" step="0.01" data-idx="${i}" data-field="stock" value="${r.stock === '' || r.stock === null || Number.isNaN(r.stock) ? '' : r.stock}" style="width:62px;padding:3px 5px" /></td>
+            <td style="text-align:center">
+              <input class="imp-field" type="checkbox" data-idx="${i}" data-field="updateStock" ${r.updateStock ? 'checked' : ''} ${r.action !== 'update' ? 'disabled' : ''} title="Check only if you explicitly want to overwrite existing stock" />
+            </td>
+            <td class="imp-notes-cell" style="font-size:0.7rem;color:${hasErr ? '#b91c1c' : (hasWarn ? '#92400e' : '#15803d')}">${_esc(notes || '✓ Ready')}</td>
+          </tr>`;
+      }).join('');
+    };
+
+    const reviewWrap = _$('imp-review-wrap');
+    const banner = _$('imp-status-banner');
+    const showBanner = (msg, type = 'error') => {
+      if (!banner) return;
+      banner.style.display = 'block';
+      banner.style.background = type === 'error' ? '#fef2f2' : '#f0fdf4';
+      banner.style.border = `1px solid ${type === 'error' ? '#fecaca' : '#bbf7d0'}`;
+      banner.style.color = type === 'error' ? '#991b1b' : '#166534';
+      banner.textContent = msg;
+    };
+
+    _$('imp-file-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const fnLabel = _$('imp-file-name');
+      if (fnLabel) fnLabel.textContent = file.name;
+      if (banner) banner.style.display = 'none';
+
+      try {
+        if (typeof ProductImporter === 'undefined') {
+          showBanner('ProductImporter utility is not loaded.');
+          return;
+        }
+        const existing = (typeof DB !== 'undefined' && DB.Products) ? DB.Products.all() : [];
+        const res = await ProductImporter.parseFile(file, existing);
+        if (!res.success) {
+          _reviewRows = [];
+          if (reviewWrap) reviewWrap.style.display = 'none';
+          showBanner(res.error || 'Failed to parse product catalogue.', 'error');
+          _recomputeStats();
+          return;
+        }
+        _reviewRows = res.rows;
+        if (reviewWrap) reviewWrap.style.display = 'flex';
+        _renderReviewRows();
+      } catch (err) {
+        _reviewRows = [];
+        if (reviewWrap) reviewWrap.style.display = 'none';
+        showBanner(err?.message || 'Could not read uploaded file.', 'error');
+        _recomputeStats();
+      }
+    });
+
+    _$('imp-review-tbody')?.addEventListener('input', (e) => {
+      const el = e.target.closest('.imp-field');
+      if (!el) return;
+      const idx = parseInt(el.dataset.idx, 10);
+      const field = el.dataset.field;
+      if (isNaN(idx) || !_reviewRows[idx]) return;
+      if (el.type === 'checkbox') {
+        _reviewRows[idx][field] = Boolean(el.checked);
+      } else if (['purchasePrice', 'rate', 'gst', 'stock'].includes(field)) {
+        _reviewRows[idx][field] = el.value === '' ? '' : parseFloat(el.value);
+      } else {
+        _reviewRows[idx][field] = el.value;
+      }
+      if (field === 'action') _renderReviewRows();
+      else _recomputeStats();
+    });
+
+    _$('imp-review-tbody')?.addEventListener('change', (e) => {
+      const el = e.target.closest('.imp-field');
+      if (!el) return;
+      const idx = parseInt(el.dataset.idx, 10);
+      const field = el.dataset.field;
+      if (isNaN(idx) || !_reviewRows[idx]) return;
+      if (el.type === 'checkbox') _reviewRows[idx][field] = Boolean(el.checked);
+      else if (field === 'action') {
+        _reviewRows[idx][field] = el.value;
+        _renderReviewRows();
+        return;
+      }
+      _recomputeStats();
+    });
+
+    _$('imp-btn-skip-dups')?.addEventListener('click', () => {
+      _reviewRows.forEach(r => { if (r.duplicateMatch) r.action = 'skip'; });
+      _renderReviewRows();
+    });
+    _$('imp-btn-upd-dups')?.addEventListener('click', () => {
+      _reviewRows.forEach(r => { if (r.duplicateMatch && r.targetId) r.action = 'update'; });
+      _renderReviewRows();
+    });
+
+    _$('imp-confirm-btn')?.addEventListener('click', () => {
+      if (typeof DB === 'undefined' || !DB.Products?.importBatch) {
+        showBanner('Database batch import API unavailable.');
+        return;
+      }
+      const res = DB.Products.importBatch(_reviewRows);
+      if (res.success) {
+        closeFn();
+        _syncSearchResults();
+        _renderTable();
+        _showToast(`✅ Imported ${res.addedCount} new, updated ${res.updatedCount}, skipped ${res.skippedCount}`, 'success', 3600);
+      } else {
+        showBanner(`Import failed${res.rolledBack ? ' (rolled back cleanly)' : ''}: ${res.error}`, 'error');
+      }
+    });
+  }
+
+  return { render, openImportModal: _openImportModal };
 
 })();

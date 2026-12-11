@@ -93,27 +93,62 @@ const SettingsPage = (() => {
   }
 
   /* ── Custom Modals to Replace window.confirm ────────────────── */
-  function _showRestoreWarningModal(onConfirm) {
+  function _fmtDateTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString('en-IN', {
+      year: 'numeric', month: 'short', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+  }
+
+  function _fmtBytes(bytes) {
+    if (typeof StorageHelper !== 'undefined' && StorageHelper.formatBytes) {
+      return StorageHelper.formatBytes(bytes);
+    }
+    const n = Number(bytes || 0);
+    return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`;
+  }
+
+  function _showRestoreWarningModal(summary, fileName, onConfirm) {
     const overlay = document.createElement('div');
     overlay.className = 'prod-modal-overlay';
+    const counts = summary?.recordCounts || {};
+    const checksumBadge = summary?.checksumVerified
+      ? '<span style="color:#15803d;font-weight:700">✓ SHA-256 Checksum Verified</span>'
+      : '<span style="color:#b45309;font-weight:700">⚠ Legacy Backup (No Checksum)</span>';
 
     overlay.innerHTML = /* html */`
-      <div class="prod-modal" role="dialog" aria-modal="true" style="max-width:440px">
+      <div class="prod-modal" role="dialog" aria-modal="true" style="max-width:480px">
         <div class="prod-modal-header" style="background:#7f1d1d">
-          <h2>Restore Backup?</h2>
+          <h2>Confirm Safe Restore</h2>
           <button class="modal-close-btn" id="rst-modal-close">✕</button>
         </div>
-        <div class="prod-modal-body" style="padding:24px;text-align:center">
-          <div style="font-size:1.05rem;font-weight:700;color:#0f172a;margin-bottom:10px">
-            Current data will be replaced. Continue?
+        <div class="prod-modal-body" style="padding:20px 24px">
+          <div style="font-size:0.98rem;font-weight:700;color:#0f172a;margin-bottom:8px">
+            Review Backup Summary Before Restoring
           </div>
-          <div style="font-size:0.82rem;color:#64748b;line-height:1.5">
-            All current products, bills, and settings will be overwritten by the selected backup file.
+          <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px;font-size:0.8rem;color:#334155;display:flex;flex-direction:column;gap:6px;margin-bottom:12px">
+            <div><strong>File:</strong> ${_esc(fileName)}</div>
+            <div><strong>Backup Version:</strong> v${_esc(summary?.backupFormatVersion || summary?.version || '1.0')} &nbsp;·&nbsp; ${checksumBadge}</div>
+            <div><strong>Created At:</strong> ${_esc(_fmtDateTime(summary?.createdAt))}</div>
+            <div style="border-top:1px dashed #cbd5e1;padding-top:6px;margin-top:2px;display:grid;grid-template-columns:1fr 1fr;gap:4px">
+              <span>• Products: <strong>${counts.products ?? summary?.productsCount ?? 0}</strong></span>
+              <span>• Customers: <strong>${counts.customers ?? summary?.customersCount ?? 0}</strong></span>
+              <span>• Active Bills: <strong>${counts.bills ?? summary?.billsCount ?? 0}</strong></span>
+              <span>• Trash Bills: <strong>${counts.deletedBills ?? 0}</strong></span>
+              <span>• Bill Items: <strong>${counts.billItems ?? 0}</strong></span>
+              <span>• History Rows: <strong>${counts.productHistory ?? 0}</strong></span>
+            </div>
+          </div>
+          <div style="font-size:0.78rem;color:#64748b;line-height:1.5">
+            A pre-restore safety snapshot of your current data will be created automatically before restoring. If any step fails, changes will roll back.
           </div>
         </div>
         <div class="prod-modal-footer" style="justify-content:center;gap:12px">
           <button class="modal-btn modal-btn-cancel" id="rst-modal-cancel">Cancel</button>
-          <button class="modal-btn" id="rst-modal-confirm" style="background:#dc2626;color:#fff">Restore Data</button>
+          <button class="modal-btn" id="rst-modal-confirm" style="background:#dc2626;color:#fff">Confirm &amp; Restore</button>
         </div>
       </div>`;
 
@@ -169,8 +204,79 @@ const SettingsPage = (() => {
     overlay.addEventListener('click', (e) => { if (e.target === overlay) closeFn(); });
   }
 
+  function _renderBackupStatusHTML(backupState) {
+    const bState = backupState || { autoBackupEnabled: true, restoreHistory: [] };
+    const manual = bState.lastSuccessfulManualBackup;
+    const auto = bState.lastSuccessfulAutoBackup;
+    const attempt = bState.lastBackupAttempt;
+    const restores = Array.isArray(bState.restoreHistory) ? bState.restoreHistory : [];
+
+    let statusLabel = 'Not Yet Taken';
+    let statusBg = '#e2e8f0';
+    let statusColor = '#334155';
+    if (attempt?.status === 'failed') {
+      statusLabel = 'Last Attempt Failed';
+      statusBg = '#fee2e2';
+      statusColor = '#b91c1c';
+    } else if (attempt?.status === 'action_required') {
+      statusLabel = 'Folder Permission Needed';
+      statusBg = '#fef3c7';
+      statusColor = '#b45309';
+    } else if (manual || auto) {
+      statusLabel = 'Backup Verified';
+      statusBg = '#dcfce7';
+      statusColor = '#15803d';
+    }
+
+    const attemptBanner = attempt && attempt.status !== 'success'
+      ? `<div style="padding:8px 12px;border-radius:6px;font-size:0.78rem;background:${attempt.status === 'failed' ? '#fef2f2' : '#fffbeb'};border:1px solid ${attempt.status === 'failed' ? '#fecaca' : '#fde68a'};color:${attempt.status === 'failed' ? '#991b1b' : '#92400e'}">
+          <strong>${attempt.status === 'failed' ? '⚠️ Backup Error:' : 'ℹ️ Action Required:'}</strong> ${_esc(attempt.message)}
+        </div>`
+      : (attempt && attempt.status === 'success'
+        ? `<div style="padding:8px 12px;border-radius:6px;font-size:0.78rem;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534">
+            <strong>✅ Last Backup Status:</strong> ${_esc(attempt.message)} (${_esc(_fmtDateTime(attempt.timestamp))})
+          </div>`
+        : '');
+
+    return /* html */`
+      <div id="backup-status-panel" style="display:flex;flex-direction:column;gap:10px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <span style="font-size:0.75rem;font-weight:700;color:#475569;text-transform:uppercase">Backup &amp; Recovery History</span>
+          <span id="backup-overall-status" style="font-size:0.72rem;font-weight:800;padding:3px 10px;border-radius:99px;background:${statusBg};color:${statusColor}">${statusLabel}</span>
+        </div>
+        ${attemptBanner}
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:0.78rem">
+          <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:10px">
+            <div style="font-size:0.7rem;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:4px">Last Successful Manual Backup</div>
+            ${manual ? `
+              <div style="font-weight:700;color:#0f172a">${_esc(_fmtDateTime(manual.timestamp))}</div>
+              <div style="color:#475569;font-family:monospace;font-size:0.72rem;margin-top:2px">${_esc(manual.fileName)}</div>
+              <div style="color:#475569;margin-top:2px">Size: <strong>${_esc(_fmtBytes(manual.sizeBytes))}</strong> &nbsp;·&nbsp; Method: <strong>${_esc(manual.method)}</strong></div>
+            ` : '<div style="color:#94a3b8">No manual ZIP backup created yet.</div>'}
+          </div>
+          <div style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:10px">
+            <div style="font-size:0.7rem;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:4px">Last Successful Automatic Backup (7:30 PM)</div>
+            ${auto ? `
+              <div style="font-weight:700;color:#0f172a">${_esc(_fmtDateTime(auto.timestamp))}</div>
+              <div style="color:#475569;font-family:monospace;font-size:0.72rem;margin-top:2px">${_esc(auto.fileName)}</div>
+              <div style="color:#475569;margin-top:2px">Size: <strong>${_esc(_fmtBytes(auto.sizeBytes))}</strong> &nbsp;·&nbsp; Method: <strong>${_esc(auto.method)}</strong></div>
+            ` : '<div style="color:#94a3b8">No verified automatic disk backup yet. Uses active storage folder permission at 7:30 PM local time.</div>'}
+          </div>
+        </div>
+        <div style="font-size:0.75rem;color:#475569">
+          <div style="font-weight:700;color:#64748b;text-transform:uppercase;font-size:0.68rem;margin-bottom:4px">Recent Restore History</div>
+          ${restores.length > 0 ? restores.slice(0, 3).map(r => `
+            <div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-top:1px dashed #e2e8f0">
+              <span>${r.status === 'success' ? '✅' : '⚠️'} <strong>${_esc(r.fileName)}</strong> (${r.billsCount} bills, ${r.productsCount} products)</span>
+              <span style="color:#64748b">${_esc(_fmtDateTime(r.timestamp))} — ${_esc(r.status === 'success' ? 'Restored' : (r.status === 'rolled_back' ? 'Rolled Back' : 'Failed'))}</span>
+            </div>
+          `).join('') : '<div style="color:#94a3b8">No restore operations recorded yet.</div>'}
+        </div>
+      </div>`;
+  }
+
   /* ── Full page HTML ─────────────────────────────────────────── */
-  function _buildHTML(set, stats) {
+  function _buildHTML(set, stats, backupState) {
     return /* html */ `
       <div class="settings-page">
 
@@ -284,7 +390,7 @@ const SettingsPage = (() => {
                     <input type="text" value="Regular – CGST + SGST" disabled />
                   </div>
                   <div class="settings-field">
-                    <label>Round Off Strategy</label>
+                    <label for="set-default-payment">Default Payment Mode</label>
                     <select id="set-default-payment">
                       <option value="Cash" ${set.defaultPaymentMode==='Cash'?'selected':''}>Cash</option>
                       <option value="GPay" ${set.defaultPaymentMode==='GPay'?'selected':''}>GPay</option>
@@ -314,29 +420,41 @@ const SettingsPage = (() => {
             </div>
 
             <!-- 5. Backup & Restore Section -->
-            <div class="settings-card">
+            <div class="settings-card" style="grid-column: 1 / -1">
               <div class="settings-card-hd">
                 <span class="sc-icon">📦</span>
                 Backup &amp; ZIP Package System
               </div>
               <div class="settings-card-bd" style="gap:12px;display:flex;flex-direction:column">
-                <p style="font-size:0.8rem;color:#64748b;margin:0">
-                  Generate full system backups including bills, products, customers, settings, and reports.
-                </p>
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+                  <p style="font-size:0.8rem;color:#64748b;margin:0">
+                    Create full SHA-256 verified ZIP backups (products, customers, bills, items, product history, settings, counters &amp; trash) or restore safely with automatic pre-restore snapshot.
+                  </p>
+                  <label style="font-size:0.8rem;font-weight:600;color:#0f172a;display:flex;align-items:center;gap:6px;cursor:pointer">
+                    <input type="checkbox" id="set-auto-backup-enabled" ${backupState?.autoBackupEnabled !== false ? 'checked' : ''} />
+                    Daily Automatic Backup (7:30 PM Local Time)
+                  </label>
+                </div>
                 <div style="display:flex;gap:10px;flex-wrap:wrap">
                   <button class="qa-btn qa-btn-primary" id="btn-backup-now">
-                    💾 Backup Now
+                    💾 Backup Now (ZIP)
                   </button>
                   <button class="qa-btn qa-btn-secondary" id="btn-export-backup">
-                    📦 Export ZIP / Package
+                    📦 Export ZIP Package
                   </button>
                   <label class="qa-btn qa-btn-secondary" style="cursor:pointer">
-                    📤 Restore ZIP / Package
-                    <input type="file" id="btn-restore-json" accept=".json,.zip" style="display:none" />
+                    📤 Restore ZIP / JSON
+                    <input type="file" id="btn-restore-json" accept=".zip,.json" style="display:none" />
                   </label>
+                  <button class="qa-btn qa-btn-secondary" id="btn-settings-import-products">
+                    📥 Import Products
+                  </button>
                   <button class="qa-btn" id="btn-reset-db" style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5">
                     ⚠️ Reset System
                   </button>
+                </div>
+                <div id="backup-history-host">
+                  ${_renderBackupStatusHTML(backupState)}
                 </div>
               </div>
             </div>
@@ -374,11 +492,25 @@ const SettingsPage = (() => {
 
     const set = (typeof DB !== 'undefined') ? DB.Settings.get() : {};
     const stats = (typeof DiskStorage !== 'undefined') ? DiskStorage.getStorageStats() : { path: 'D:/BillingSystem/data/', usedMB: '256 MB', totalGB: '10 GB', autoSave: 'Enabled', autoBackup: 'Enabled' };
+    const backupState = (typeof FolderSetup !== 'undefined' && FolderSetup.getBackupState) ? FolderSetup.getBackupState() : { autoBackupEnabled: true, restoreHistory: [] };
 
     container.style.padding  = '';
     container.style.overflow = '';
 
-    container.innerHTML = _buildHTML(set, stats);
+    container.innerHTML = _buildHTML(set, stats, backupState);
+
+    const refreshBackupPanel = () => {
+      const host = _$('backup-history-host');
+      if (host && typeof FolderSetup !== 'undefined' && FolderSetup.getBackupState) {
+        host.innerHTML = _renderBackupStatusHTML(FolderSetup.getBackupState());
+      }
+    };
+
+    if (container._backupListener) {
+      window.removeEventListener('svmh:backup-updated', container._backupListener);
+    }
+    container._backupListener = refreshBackupPanel;
+    window.addEventListener('svmh:backup-updated', container._backupListener);
 
     /* Change Storage Folder */
     _$('btn-change-folder')?.addEventListener('click', async () => {
@@ -386,10 +518,21 @@ const SettingsPage = (() => {
         const res = await DiskStorage.selectStorageFolder();
         if (res.success) {
           _showToast(`📁 Storage folder set: ${res.path}`, 'success', 3200);
+          if (typeof FolderSetup !== 'undefined') {
+            FolderSetup.clearPendingAutoPrompt?.();
+            await FolderSetup.checkAutoBackup();
+          }
           render(container);
         } else if (res.error && res.error !== 'Folder selection cancelled') {
           _showToast(`⚠️ ${res.error}`, 'error', 3500);
         }
+      }
+    });
+
+    _$('set-auto-backup-enabled')?.addEventListener('change', (e) => {
+      if (typeof FolderSetup !== 'undefined' && FolderSetup.setAutoBackupEnabled) {
+        FolderSetup.setAutoBackupEnabled(Boolean(e.target.checked));
+        _showToast(e.target.checked ? '✓ Daily 7:30 PM auto-backup enabled' : 'Daily auto-backup disabled (Manual Backup Now still active)', 'info', 2600);
       }
     });
 
@@ -429,81 +572,125 @@ const SettingsPage = (() => {
       }
     });
 
-    /* Backup Now & Export Backup */
+    /* Manual Backup Now & Export ZIP Package (works even if auto-backup is disabled) */
     const downloadBackup = async () => {
-      if (typeof DB !== 'undefined' && typeof DiskStorage !== 'undefined') {
-        const fullData = {
-          bills: DB.Bills.all(),
-          billItems: DB._raw('bill_items'),
-          products: DB.Products.all(),
-          customers: DB.Customers.all(),
-          settings: DB.Settings.get(),
-          deletedBills: DB.Bills.deleted(),
-        };
-        const pkg = DiskStorage.exportBackupPackage(fullData);
+      if (typeof FolderSetup === 'undefined' || typeof FolderSetup.runManualBackup !== 'function') {
+        _showToast('⚠️ Backup engine unavailable', 'error', 3500);
+        return;
+      }
+      if (FolderSetup.isBackupInProgress && FolderSetup.isBackupInProgress()) {
+        _showToast('⏳ Backup already in progress...', 'info', 2000);
+        return;
+      }
 
-        // Attempt direct write to selected folder if handle granted
-        let fsRes = { success: false };
-        if (DiskStorage.writeBackupToFolder) {
-          fsRes = await DiskStorage.writeBackupToFolder(pkg.fileName, pkg.jsonString);
-        }
+      const btnNow = _$('btn-backup-now');
+      const btnExp = _$('btn-export-backup');
+      if (btnNow) btnNow.disabled = true;
+      if (btnExp) btnExp.disabled = true;
 
-        // Always trigger browser file download as guaranteed backup mechanism
-        const blob = new Blob([pkg.jsonString], { type: 'application/json' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = pkg.fileName;
-        link.click();
-
-        if (fsRes.success) {
-          _showToast(`💾 Backup written to selected folder & downloaded: ${pkg.fileName}`, 'success', 3500);
+      try {
+        const res = await FolderSetup.runManualBackup();
+        refreshBackupPanel();
+        if (res.success) {
+          const sizeStr = _fmtBytes(res.sizeBytes);
+          const timeStr = _fmtDateTime(res.timestamp);
+          _showToast(`💾 Backup created: ${res.fileName} (${sizeStr}) at ${timeStr}`, 'success', 4200);
+        } else if (res.busy) {
+          _showToast('⏳ Backup already in progress...', 'info', 2200);
         } else {
-          _showToast(`💾 Backup downloaded: ${pkg.fileName}`, 'success', 3500);
+          _showToast(`⚠️ Backup failed: ${res.error}`, 'error', 4500);
         }
+      } finally {
+        if (btnNow) btnNow.disabled = false;
+        if (btnExp) btnExp.disabled = false;
       }
     };
 
     _$('btn-backup-now')?.addEventListener('click', downloadBackup);
     _$('btn-export-backup')?.addEventListener('click', downloadBackup);
+    _$('btn-settings-import-products')?.addEventListener('click', () => {
+      window.location.hash = 'products';
+      setTimeout(() => {
+        if (typeof ProductsPage !== 'undefined' && ProductsPage.openImportModal) {
+          ProductsPage.openImportModal();
+        }
+      }, 80);
+    });
 
-    /* Restore JSON/ZIP Package Import with Safety Validation */
-    _$('btn-restore-json')?.addEventListener('change', (e) => {
+    /* Restore JSON/ZIP Package Import with Pre-Validation, Summary Preview & Safe Rollback */
+    _$('btn-restore-json')?.addEventListener('change', async (e) => {
       const file = e.target.files[0];
+      e.target.value = '';
       if (!file) return;
 
-      _showRestoreWarningModal(async () => {
-        try {
-          let jsonText = '';
-          if (typeof StorageHelper !== 'undefined' && StorageHelper.readBackupFile) {
-            jsonText = await StorageHelper.readBackupFile(file);
-          } else {
-            jsonText = await file.text();
-          }
+      try {
+        let jsonText = '';
+        if (typeof StorageHelper !== 'undefined' && StorageHelper.readBackupFile) {
+          jsonText = await StorageHelper.readBackupFile(file);
+        } else {
+          jsonText = await file.text();
+        }
 
-          if (typeof DB !== 'undefined') {
-            const res = DB.restoreData(jsonText);
-            if (res.success) {
-              if (typeof DiskStorage !== 'undefined') {
+        const summary = (typeof StorageHelper !== 'undefined' && StorageHelper.previewBackup)
+          ? StorageHelper.previewBackup(jsonText)
+          : { success: false, error: 'Backup validator unavailable' };
+
+        if (!summary || !summary.success) {
+          if (typeof FolderSetup !== 'undefined' && FolderSetup.recordRestoreResult) {
+            FolderSetup.recordRestoreResult({ fileName: file.name, success: false, error: summary?.error || 'Invalid backup file' });
+            refreshBackupPanel();
+          }
+          _showToast(`⚠️ Invalid backup: ${summary?.error || 'Validation failed'}`, 'error', 4800);
+          return;
+        }
+
+        _showRestoreWarningModal(summary, file.name, async () => {
+          try {
+            const res = (typeof DB !== 'undefined' && typeof DB.restoreDataSafe === 'function')
+              ? await DB.restoreDataSafe(jsonText)
+              : (typeof DB !== 'undefined' ? DB.restoreData(jsonText) : { success: false, error: 'Database unavailable' });
+
+            if (typeof FolderSetup !== 'undefined' && FolderSetup.recordRestoreResult) {
+              FolderSetup.recordRestoreResult({
+                fileName: file.name,
+                success: Boolean(res?.success),
+                recordCounts: res?.recordCounts || summary.recordCounts,
+                preRestoreBackupSaved: Boolean(res?.preRestoreBackupSaved),
+                rolledBack: Boolean(res?.rolledBack),
+                error: res?.error || null,
+              });
+            }
+
+            if (res && res.success) {
+              if (typeof DiskStorage !== 'undefined' && typeof DB !== 'undefined') {
                 DiskStorage.syncAllFiles({
                   bills: DB.Bills.all(),
+                  billItems: DB._raw('bill_items'),
                   products: DB.Products.all(),
                   customers: DB.Customers.all(),
-                  settings: DB.Settings.get()
+                  settings: DB.Settings.get(),
                 });
               }
-              _showToast(`✅ Database restored successfully (${res.billsCount || 0} bills recovered)`, 'success', 3500);
-              setTimeout(() => render(container), 800);
+              _showToast(`✅ Database restored cleanly (${res.billsCount || 0} bills, pre-restore snapshot saved)`, 'success', 4000);
+              setTimeout(() => render(container), 600);
             } else {
-              _showToast(`⚠️ Restore failed: ${res.error}`, 'error', 4500);
+              refreshBackupPanel();
+              _showToast(`⚠️ Restore failed${res?.rolledBack ? ' (rolled back cleanly)' : ''}: ${res?.error || 'Unknown error'}`, 'error', 4800);
             }
+          } catch (err) {
+            console.error('[Settings] Restore exception:', err);
+            refreshBackupPanel();
+            _showToast(`⚠️ Restore failed: ${err.message || 'Corrupted backup file'}`, 'error', 4800);
           }
-        } catch (err) {
-          console.error('[Settings] Restore exception:', err);
-          _showToast(`⚠️ Restore failed: ${err.message || 'Corrupted backup file'}`, 'error', 4500);
+        });
+      } catch (readErr) {
+        console.error('[Settings] Backup read error:', readErr);
+        if (typeof FolderSetup !== 'undefined' && FolderSetup.recordRestoreResult) {
+          FolderSetup.recordRestoreResult({ fileName: file.name, success: false, error: readErr.message });
+          refreshBackupPanel();
         }
-      });
-      // Reset input element so re-selecting same file triggers change
-      e.target.value = '';
+        _showToast(`⚠️ Could not read backup archive: ${readErr.message || 'Corrupted file'}`, 'error', 4800);
+      }
     });
 
     /* Reset DB with Custom Modal */

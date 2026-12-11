@@ -39,7 +39,12 @@ const ReportsPage = (() => {
   const _$ = (id) => document.getElementById(id);
   const _esc = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const fmtINR = (n) => '₹\u00a0' + Math.round(n || 0).toLocaleString('en-IN');
-  const _todayISO = () => new Date().toISOString().split('T')[0];
+  const _localDateISO = (d = new Date()) => {
+    const dt = (d instanceof Date) ? d : new Date(d);
+    if (isNaN(dt.getTime())) return '';
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  };
+  const _todayISO = () => _localDateISO(new Date());
 
   /* ── Toast ──────────────────────────────────────────────────── */
   let _toastTimer = null;
@@ -88,17 +93,17 @@ const ReportsPage = (() => {
     const todayStr = _todayISO();
 
     if (_dateFilterRange === 'today') {
-      return all.filter(b => b.date === todayStr);
+      return all.filter(b => (b.date || _localDateISO(b.createdAt)) === todayStr);
     } else if (_dateFilterRange === 'week') {
       const now = new Date();
-      const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      return all.filter(b => b.date >= weekAgo);
+      const weekAgo = _localDateISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7));
+      return all.filter(b => (b.date || _localDateISO(b.createdAt)) >= weekAgo);
     } else if (_dateFilterRange === 'month') {
       const currentYM = todayStr.slice(0, 7);
-      return all.filter(b => (b.date || '').startsWith(currentYM));
+      return all.filter(b => (b.date || _localDateISO(b.createdAt) || '').startsWith(currentYM));
     } else if (_dateFilterRange === 'custom') {
       return all.filter(b => {
-        const d = b.date || b.createdAt?.split('T')[0];
+        const d = b.date || _localDateISO(b.createdAt);
         if (_startDateCustom && d < _startDateCustom) return false;
         if (_endDateCustom   && d > _endDateCustom)   return false;
         return true;
@@ -115,10 +120,10 @@ const ReportsPage = (() => {
     const days = [];
     const now = new Date();
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-      const dateStr = d.toISOString().split('T')[0];
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const dateStr = _localDateISO(d);
       const label   = d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric' });
-      const rev     = bills.filter(b => b.date === dateStr).reduce((s, b) => s + (b.grandTotal || 0), 0);
+      const rev     = bills.filter(b => (b.date || _localDateISO(b.createdAt)) === dateStr).reduce((s, b) => s + (b.grandTotal || 0), 0);
       days.push({ label, rev });
     }
     return days;
@@ -129,10 +134,13 @@ const ReportsPage = (() => {
     const weeks = [];
     const now = new Date();
     for (let i = 3; i >= 0; i--) {
-      const start = new Date(now.getTime() - (i + 1) * 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      const end   = new Date(now.getTime() - i * 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const start = _localDateISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (i + 1) * 7));
+      const end   = _localDateISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i * 7));
       const label = `W${4 - i}`;
-      const rev   = bills.filter(b => b.date >= start && b.date < end).reduce((s, b) => s + (b.grandTotal || 0), 0);
+      const rev   = bills.filter(b => {
+        const d = b.date || _localDateISO(b.createdAt);
+        return d >= start && d < end;
+      }).reduce((s, b) => s + (b.grandTotal || 0), 0);
       weeks.push({ label, rev });
     }
     return weeks;
@@ -144,9 +152,9 @@ const ReportsPage = (() => {
     const now = new Date();
     for (let i = 5; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const ym = d.toISOString().slice(0, 7);
+      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const label = d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
-      const rev = bills.filter(b => (b.date || '').startsWith(ym)).reduce((s, b) => s + (b.grandTotal || 0), 0);
+      const rev = bills.filter(b => (b.date || _localDateISO(b.createdAt) || '').startsWith(ym)).reduce((s, b) => s + (b.grandTotal || 0), 0);
       months.push({ label, rev });
     }
     return months;
@@ -181,14 +189,17 @@ const ReportsPage = (() => {
     const taxableSlabs = { 0: 0, 5: 0, 12: 0, 18: 0, 28: 0 };
 
     items.forEach(i => {
-      const rate = i.gstPct || 0;
-      if (slabs[rate] !== undefined) {
-        slabs[rate] += i.gstAmount || 0;
-        taxableSlabs[rate] += i.taxableAmount || 0;
+      const rate = Number(i.gstPct) || 0;
+      if (slabs[rate] === undefined) {
+        slabs[rate] = 0;
+        taxableSlabs[rate] = 0;
       }
+      slabs[rate] += i.gstAmount || 0;
+      taxableSlabs[rate] += i.taxableAmount || 0;
     });
 
-    const rows = [0, 5, 12, 18, 28].map(rate => {
+    const sortedRates = Object.keys(slabs).map(Number).sort((a, b) => a - b);
+    const rows = sortedRates.map(rate => {
       const tax     = slabs[rate] || 0;
       const taxable = taxableSlabs[rate] || 0;
       return `
@@ -276,14 +287,18 @@ const ReportsPage = (() => {
 
     const rows = products.map(p => {
       const s = statsMap[p.name] || { qty: 0, rev: 0 };
+      const rateDisplay = (p.rate !== null && p.rate !== undefined && p.rate !== '')
+        ? `₹&nbsp;${Number(p.rate).toLocaleString('en-IN')}`
+        : '<span style="color:#94a3b8">Not set</span>';
+      const unitSuffix = p.unit ? ' ' + _esc(p.unit) : '';
       return `
         <tr>
           <td><span class="prod-code-chip">${_esc(p.id)}</span></td>
           <td><strong>${_esc(p.name)}</strong></td>
           <td>${_esc(p.category || '—')}</td>
-          <td class="td-right">₹&nbsp;${(p.rate || 0).toLocaleString('en-IN')}</td>
-          <td class="td-center font-bold">${p.stock || 0} ${p.unit}</td>
-          <td class="td-center">${s.qty} ${p.unit}</td>
+          <td class="td-right">${rateDisplay}</td>
+          <td class="td-center font-bold">${p.stock ?? 0}${unitSuffix}</td>
+          <td class="td-center">${s.qty}${unitSuffix}</td>
           <td class="td-right font-bold" style="color:#0f172a">${fmtINR(s.rev)}</td>
         </tr>`;
     }).join('');
@@ -313,6 +328,7 @@ const ReportsPage = (() => {
 
     bills.forEach(b => {
       const m = b.paymentMode || 'Cash';
+      if (!modes.includes(m)) modes.push(m);
       if (!modeStats[m]) modeStats[m] = { count: 0, total: 0 };
       modeStats[m].count += 1;
       modeStats[m].total += (b.grandTotal || 0);
@@ -566,7 +582,7 @@ const ReportsPage = (() => {
   /* ══════════════════════════════════════════════════════════════
      RENDER
      ══════════════════════════════════════════════════════════════ */
-  function render(container) {
+  function render(container, preserveState = false) {
     if (!document.getElementById('products-css')) {
       const lnk = document.createElement('link');
       lnk.id = 'products-css'; lnk.rel = 'stylesheet';
@@ -575,8 +591,10 @@ const ReportsPage = (() => {
     }
 
     if (typeof DB !== 'undefined') DB.init();
-    _activeReportTab = 'gst';
-    _dateFilterRange = 'month';
+    if (!preserveState) {
+      _activeReportTab = 'gst';
+      _dateFilterRange = 'month';
+    }
 
     container.innerHTML = '';
     container.style.padding  = '0';
@@ -598,9 +616,7 @@ const ReportsPage = (() => {
         btn.classList.add('active');
 
         if (_dateFilterRange !== 'custom') {
-          const cnt = _$('rpt-tab-content');
-          if (cnt) cnt.innerHTML = _renderTabContent();
-          render(container); // Re-render charts & tables
+          render(container, true); // Re-render charts & tables keeping selected filter & tab
         }
       });
     });
@@ -608,7 +624,7 @@ const ReportsPage = (() => {
     _$('btn-apply-custom-dates')?.addEventListener('click', () => {
       _startDateCustom = _$('rpt-start-date')?.value || '';
       _endDateCustom   = _$('rpt-end-date')?.value   || '';
-      render(container);
+      render(container, true);
       _showToast('Filtered by custom date range', 'info');
     });
 
@@ -632,55 +648,90 @@ const ReportsPage = (() => {
         const slabs = { 0: 0, 5: 0, 12: 0, 18: 0, 28: 0 };
         const taxableSlabs = { 0: 0, 5: 0, 12: 0, 18: 0, 28: 0 };
         items.forEach(i => {
-          const rate = i.gstPct || 0;
-          if (slabs[rate] !== undefined) {
-            slabs[rate] += i.gstAmount || 0;
-            taxableSlabs[rate] += i.taxableAmount || 0;
+          const rate = Number(i.gstPct) || 0;
+          if (slabs[rate] === undefined) {
+            slabs[rate] = 0;
+            taxableSlabs[rate] = 0;
           }
+          slabs[rate] += i.gstAmount || 0;
+          taxableSlabs[rate] += i.taxableAmount || 0;
         });
+        const sortedRates = Object.keys(slabs).map(Number).sort((a, b) => a - b);
         const rows = [['Tax Slab', 'Taxable Value', 'CGST', 'SGST', 'Total GST Amount']];
-        [0, 5, 12, 18, 28].forEach(r => {
+        sortedRates.forEach(r => {
           const tax = slabs[r] || 0;
           rows.push([`GST @ ${r}%`, taxableSlabs[r] || 0, tax/2, tax/2, tax]);
         });
-        const dateSuffix = new Date().toISOString().split('T')[0].replace(/-/g, '_');
+        const dateSuffix = _todayISO().replace(/-/g, '_');
         _exportCSV(`report_gst_${dateSuffix}.csv`, rows);
       } else if (_activeReportTab === 'customer') {
         const custs = (typeof DB !== 'undefined') ? DB.Customers.all() : [];
         const rows  = [['Customer Name', 'Phone', 'Total Bills', 'Total Spend (INR)', 'Last Purchase Date']];
         custs.forEach(c => rows.push([c.name, c.phone || '', c.totalBills || 0, c.totalAmount || 0, c.lastPurchaseDate || '']));
-        const dateSuffix = new Date().toISOString().split('T')[0].replace(/-/g, '_');
+        const dateSuffix = _todayISO().replace(/-/g, '_');
         _exportCSV(`report_customer_${dateSuffix}.csv`, rows);
       } else if (_activeReportTab === 'payment') {
         const bills = _getFilteredBills();
         const modes = ['Cash', 'GPay', 'PhonePe', 'Card', 'Bank Transfer', 'Credit'];
+        bills.forEach(b => {
+          const m = b.paymentMode || 'Cash';
+          if (!modes.includes(m)) modes.push(m);
+        });
         const rows  = [['Payment Mode', 'Total Invoices', 'Total Revenue (INR)']];
         modes.forEach(m => {
           const mBills = bills.filter(b => (b.paymentMode || 'Cash') === m);
           const rev = mBills.reduce((s, b) => s + (b.grandTotal || 0), 0);
           rows.push([m, mBills.length, rev]);
         });
-        const dateSuffix = new Date().toISOString().split('T')[0].replace(/-/g, '_');
+        const dateSuffix = _todayISO().replace(/-/g, '_');
         _exportCSV(`report_payment_${dateSuffix}.csv`, rows);
       } else {
-        const dateSuffix = new Date().toISOString().split('T')[0];
+        const products = (typeof DB !== 'undefined') ? DB.Products.all() : [];
+        const filteredBills = _getFilteredBills();
+        const filteredIds = new Set(filteredBills.map(b => b.id));
+        const allItems = (typeof DB !== 'undefined') ? DB._raw('bill_items') : [];
+        const items = allItems.filter(i => filteredIds.has(i.billId));
+
+        const statsMap = {};
+        items.forEach(i => {
+          const name = i.productName || 'Unknown';
+          if (!statsMap[name]) statsMap[name] = { qty: 0, rev: 0 };
+          statsMap[name].qty += parseFloat(i.qty) || 0;
+          statsMap[name].rev += parseFloat(i.rowTotal) || 0;
+        });
+
+        const rows = [['Code', 'Product Name', 'Category', 'Selling Rate (INR)', 'Stock Left', 'Qty Sold', 'Revenue Generated (INR)']];
+        products.forEach(p => {
+          const s = statsMap[p.name] || { qty: 0, rev: 0 };
+          rows.push([
+            p.id || '',
+            p.name || '',
+            p.category || '',
+            (p.rate !== null && p.rate !== undefined && p.rate !== '') ? p.rate : '',
+            p.stock ?? 0,
+            s.qty,
+            s.rev
+          ]);
+        });
+        const dateSuffix = _todayISO().replace(/-/g, '_');
         _exportCSV(`report_products_${dateSuffix}.csv`, rows);
       }
 
       // Also generate detailed sales transactions report
       const filteredBills = _getFilteredBills();
-      const salesRows = [['Bill number', 'Customer', 'Payment method', 'Amount', 'GST', 'Date']];
+      const salesRows = [['Bill number', 'Reference', 'Customer', 'Payment method', 'Amount', 'GST', 'Date']];
       filteredBills.forEach(b => {
         salesRows.push([
           b.billNo,
+          b.reference || '',
           b.customerName || 'Walk-in Customer',
           b.paymentMode || 'Cash',
           b.grandTotal || 0,
           b.totalGst || 0,
-          b.date || (b.createdAt ? b.createdAt.split('T')[0] : '')
+          b.date || _localDateISO(b.createdAt)
         ]);
       });
-      const dateStr = new Date().toISOString().split('T')[0];
+      const dateStr = _todayISO();
       _exportCSV(`sales-report-${dateStr}.csv`, salesRows);
     });
 

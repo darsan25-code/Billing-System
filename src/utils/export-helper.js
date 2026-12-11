@@ -47,7 +47,7 @@ const ExportHelper = (() => {
           totalQty,
           b.totalGst || 0,
           b.paymentMode || b.paymentMethod || 'Cash',
-          b.date || (b.createdAt ? b.createdAt.split('T')[0] : ''),
+          b.date || (b.createdAt ? ((d => isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)(new Date(b.createdAt))) : ''),
           b.grandTotal || 0
         ]);
       });

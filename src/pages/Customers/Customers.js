@@ -33,6 +33,12 @@ const CustomersPage = (() => {
   const _$ = (id) => document.getElementById(id);
   const _esc = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const fmtINR = (n) => '₹\u00a0' + Math.round(n || 0).toLocaleString('en-IN');
+  const _localDateISO = (d) => {
+    if (!d) return '';
+    const dt = (d instanceof Date) ? d : new Date(d);
+    if (isNaN(dt.getTime())) return '';
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  };
 
   /* ── Toast ──────────────────────────────────────────────────── */
   let _toastTimer = null;
@@ -76,7 +82,7 @@ const CustomersPage = (() => {
           address: addr,
           totalBills: 1,
           totalAmount: b.grandTotal !== undefined ? b.grandTotal : (b.subtotal || 0),
-          lastPurchaseDate: b.date || (b.createdAt ? b.createdAt.split('T')[0] : '—'),
+          lastPurchaseDate: b.date || _localDateISO(b.createdAt) || '—',
           rawDate: b.createdAt || b.date || '',
           isWalkin: true,
           bills: [b]
@@ -105,7 +111,7 @@ const CustomersPage = (() => {
         entry.totalBills += 1;
         entry.totalAmount += (b.grandTotal !== undefined ? b.grandTotal : (b.subtotal || 0));
 
-        const bDate = b.date || (b.createdAt ? b.createdAt.split('T')[0] : '');
+        const bDate = b.date || _localDateISO(b.createdAt);
         const bRaw = b.createdAt || b.date || '';
         if (!entry.rawDate || bRaw > entry.rawDate) {
           entry.rawDate = bRaw;
@@ -159,6 +165,8 @@ const CustomersPage = (() => {
       const billsMatch = c.bills && c.bills.some(b =>
         String(b.billNo || '').toLowerCase().includes(q) ||
         String(b.invoiceNo || '').toLowerCase().includes(q) ||
+        String(b.reference || '').toLowerCase().includes(q) ||
+        (Array.isArray(b.billNumberHistory) && b.billNumberHistory.some(h => String(h.oldBillNo || '').toLowerCase().includes(q))) ||
         String(b.id || '').toLowerCase().includes(q)
       );
 
@@ -363,7 +371,7 @@ const CustomersPage = (() => {
               <tbody>
                 ${bills.map(b => {
                   const bNo = b.billNo || b.invoiceNo || b.id;
-                  const bDate = b.date || (b.createdAt ? b.createdAt.split('T')[0] : '—');
+                  const bDate = b.date || _localDateISO(b.createdAt) || '—';
                   const itemsCount = b.itemCount || (b.items ? b.items.length : '—');
                   const bAmount = b.grandTotal !== undefined ? b.grandTotal : (b.subtotal || 0);
 

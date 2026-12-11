@@ -54,14 +54,26 @@ const DiskStorage = (() => {
     return { success: false, path: _storagePath, error: 'Directory picker not supported in this browser' };
   }
 
-  async function writeBackupToFolder(fileName, jsonString) {
+  function hasActiveFolderHandle() {
+    return Boolean(_dirHandle);
+  }
+
+  function setDirectoryHandle(handle) {
+    _dirHandle = handle || null;
+  }
+
+  async function writeBackupToFolder(fileName, content) {
     if (_dirHandle) {
       try {
-        const fileHandle = await _dirHandle.getFileHandle(fileName, { create: true });
+        const targetDir = (typeof _dirHandle.getDirectoryHandle === 'function')
+          ? await _dirHandle.getDirectoryHandle('backups', { create: true })
+          : _dirHandle;
+        const fileHandle = await targetDir.getFileHandle(fileName, { create: true });
         const writable = await fileHandle.createWritable();
-        await writable.write(jsonString);
+        await writable.write(content);
         await writable.close();
-        return { success: true, path: `${_storagePath}${fileName}` };
+        const subDir = (typeof _dirHandle.getDirectoryHandle === 'function') ? 'backups/' : '';
+        return { success: true, path: `${_storagePath}${subDir}${fileName}` };
       } catch (err) {
         console.warn('[DiskStorage] Could not write backup to selected folder handle:', err);
         return { success: false, error: err.message };
@@ -154,7 +166,7 @@ const DiskStorage = (() => {
   function getStorageStats() {
     let totalBytes = 0;
     for (let key in localStorage) {
-      if (localStorage.hasOwnProperty(key)) {
+      if (localStorage.hasOwnProperty(key) && typeof localStorage[key] === 'string') {
         totalBytes += (localStorage[key].length + key.length) * 2;
       }
     }
@@ -189,9 +201,11 @@ const DiskStorage = (() => {
         billItems: data.billItems || [],
         products: data.products || [],
         customers: data.customers || [],
+        productHistory: data.productHistory || [],
         settings: data.settings || {},
         deletedBills: data.deletedBills || [],
-        meta: data.meta || {}
+        meta: data.meta || {},
+        archivedInvoices: data.archivedInvoices || [],
       },
       // Backward compatibility fields
       folders: {
@@ -199,6 +213,7 @@ const DiskStorage = (() => {
         billItems: data.billItems || [],
         products: data.products || [],
         customers: data.customers || [],
+        productHistory: data.productHistory || [],
         settings: data.settings || {},
         reports: { generatedAt: `${YYYY}-${MM}-${DD}` },
       }
@@ -210,6 +225,8 @@ const DiskStorage = (() => {
     getStoragePath,
     setStoragePath,
     selectStorageFolder,
+    hasActiveFolderHandle,
+    setDirectoryHandle,
     writeBackupToFolder,
     writeBillFile,
     removeBillFile,

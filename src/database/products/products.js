@@ -24,10 +24,10 @@ const SampleProducts = [
   { id: 12, name: 'Swimming Pool Tile',                 hsn: '6907', unit: 'Sqft',  rate:   210, gst: 18 },
 
   /* ── Pipes & Fittings ───────────────────────────────────────── */
-  { id: 13, name: 'PVC Pipe 1/2 inch (per metre)',      hsn: '3917', unit: 'Metre', rate:    22, gst: 18 },
-  { id: 14, name: 'PVC Pipe 1 inch (per metre)',        hsn: '3917', unit: 'Metre', rate:    38, gst: 18 },
+  { id: 13, name: 'PVC Pipe 1/2 inch',                  hsn: '3917', unit: 'Metre', rate:    22, gst: 18 },
+  { id: 14, name: 'PVC Pipe 1 inch',                    hsn: '3917', unit: 'Metre', rate:    38, gst: 18 },
   { id: 15, name: 'CPVC Pipe 3/4 inch',                 hsn: '3917', unit: 'Metre', rate:    55, gst: 18 },
-  { id: 16, name: 'GI Pipe 1 inch (per metre)',         hsn: '7306', unit: 'Metre', rate:   120, gst: 18 },
+  { id: 16, name: 'GI Pipe 1 inch',                     hsn: '7306', unit: 'Metre', rate:   120, gst: 18 },
   { id: 17, name: 'PVC Elbow 1/2 inch',                 hsn: '3917', unit: 'Piece', rate:    15, gst: 18 },
   { id: 18, name: 'PVC T-Joint 1/2 inch',               hsn: '3917', unit: 'Piece', rate:    18, gst: 18 },
   { id: 19, name: 'PVC Reducer 1 to 1/2 inch',          hsn: '3917', unit: 'Piece', rate:    25, gst: 18 },

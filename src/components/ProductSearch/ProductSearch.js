@@ -97,18 +97,34 @@ const ProductSearch = (() => {
     _render(query);
   }
 
+  function setProducts(productsArray) {
+    _products = productsArray || [];
+    if (_input && _dropdown && _dropdown.classList.contains('ps-open')) {
+      const q = (_input.value || '').trim();
+      if (q.length >= MIN_CHARS) {
+        _matchedItems = _filter(q);
+        _render(q);
+      }
+    }
+  }
+
   function _filter(query) {
     const q = query.toLowerCase();
-    const source = (_products && _products.length > 0)
-      ? _products
-      : (typeof SampleProducts !== 'undefined' ? SampleProducts : []);
+    const resolved = (typeof _products === 'function')
+      ? _products()
+      : _products;
+    const source = (resolved && resolved.length > 0)
+      ? resolved
+      : (typeof _products === 'function' ? [] : (typeof SampleProducts !== 'undefined' ? SampleProducts : []));
     return source.filter(p =>
-      (p.name  || '').toLowerCase().includes(q)  ||
-      (p.model || '').toLowerCase().includes(q)  ||
-      (p.brand || '').toLowerCase().includes(q)  ||
-      (p.id    || '').toLowerCase().includes(q)  ||
-      String(p.hsn || '').includes(q)            ||
-      (p.unit  || '').toLowerCase().includes(q)
+      p && !p.isArchived && !p.isDeleted && (
+        String(p.name  || '').toLowerCase().includes(q)  ||
+        String(p.model || '').toLowerCase().includes(q)  ||
+        String(p.brand || '').toLowerCase().includes(q)  ||
+        String(p.id    || '').toLowerCase().includes(q)  ||
+        String(p.hsn   || '').includes(q)                ||
+        String(p.unit  || '').toLowerCase().includes(q)
+      )
     ).slice(0, MAX_RESULTS);
   }
 
@@ -139,6 +155,11 @@ const ProductSearch = (() => {
 
       const modelBrand = [product.brand, product.model].filter(Boolean).join(' • ');
 
+      const hasRate = product.rate !== null && product.rate !== undefined && product.rate !== '' && !isNaN(Number(product.rate));
+      const rateDisplay = hasRate ? `₹ ${Number(product.rate).toLocaleString('en-IN')}` : 'Price not set';
+      const hasGst = product.gst !== null && product.gst !== undefined && product.gst !== '' && !isNaN(Number(product.gst));
+      const gstDisplay = hasGst ? `GST ${product.gst}%` : 'GST —';
+
       li.innerHTML = `
         <div class="ps-item-left">
           <div class="ps-item-name-row">
@@ -149,13 +170,13 @@ const ProductSearch = (() => {
           <span class="ps-item-chips">
             <span class="ps-chip ps-chip-hsn">HSN ${_escapeHtml(product.hsn || '—')}</span>
             <span class="ps-chip ps-chip-unit">${_escapeHtml(product.unit || '—')}</span>
-            <span class="ps-chip ps-chip-gst">GST ${product.gst}%</span>
+            <span class="ps-chip ps-chip-gst">${gstDisplay}</span>
             ${product.stock !== undefined ? `<span class="ps-chip ps-chip-stock">Stock: ${product.stock}</span>` : ''}
           </span>
         </div>
         <div class="ps-item-right">
-          <span class="ps-item-rate">₹ ${product.rate.toLocaleString('en-IN')}</span>
-          <span class="ps-item-rate-label">per ${_escapeHtml(product.unit || 'unit')}</span>
+          <span class="ps-item-rate">${rateDisplay}</span>
+          <span class="ps-item-rate-label">${hasRate ? `per ${_escapeHtml(product.unit || 'unit')}` : 'Enter rate in bill'}</span>
         </div>
       `;
 
@@ -313,6 +334,6 @@ const ProductSearch = (() => {
 
   function mount(container) {}
 
-  return { init, destroy, mount };
+  return { init, destroy, mount, setProducts };
 
 })();

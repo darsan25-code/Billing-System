@@ -24,7 +24,18 @@ const BillingPage = (() => {
   let _editingBillNo= null;   // Bill number of bill currently being edited
   let _isRestoringDraft = false; // Prevents draft save loops during restoration
   let _isSaving = false;         // Atomic re-entrancy lock to prevent duplicate save submissions
+  let _saveUnlockTimer = null;   // Timer for post-save "Update Bill" transition
+  let _redirectTimer   = null;   // Timer for post-update dashboard redirect
+  let _baselineSignature = '';   // Snapshot used to detect unsaved user modifications
+  let _emptyBaselineSignature = ''; // Snapshot of a completely clean blank New Bill
   let _lastFocusedBeforeQuickAdd = null; // Preserves keyboard focus before Quick Add opens
+
+  function _getDefaultPaymentMode() {
+    const mode = (typeof DB !== 'undefined' && DB.Settings && typeof DB.Settings.get === 'function')
+      ? (DB.Settings.get()?.defaultPaymentMode || 'Cash')
+      : 'Cash';
+    return String(mode).trim() || 'Cash';
+  }
 
   /* ── F6 Global Keyboard Trap ── */
   document.addEventListener('keydown', (e) => {
@@ -112,8 +123,14 @@ const BillingPage = (() => {
 
   function _showToast(msg, type = 'info', ms = 3000) {
     const t = _getToast();
+    t.style.cssText = '';
     t.className = `billing-toast billing-toast-${type}`;
-    t.querySelector('.toast-msg').textContent = msg;
+    let msgEl = t.querySelector('.toast-msg');
+    if (!msgEl) {
+      t.innerHTML = '<span class="toast-msg"></span>';
+      msgEl = t.querySelector('.toast-msg');
+    }
+    if (msgEl) msgEl.textContent = msg;
     clearTimeout(_toastTimer);
     requestAnimationFrame(() => t.classList.add('billing-toast-visible'));
     _toastTimer = setTimeout(() => t.classList.remove('billing-toast-visible'), ms);
@@ -152,13 +169,18 @@ const BillingPage = (() => {
 
     const qty     = parseFloat(tr.querySelector('.qty-input')?.value)  || 0;
     const discPct = parseFloat(tr.querySelector('.disc-input')?.value) || 0;
-    const rateVal = tr.querySelector('.rate-input')?.value;
-    const rate    = (rateVal !== undefined && rateVal !== '' && !isNaN(parseFloat(rateVal))) ? parseFloat(rateVal) : (parseFloat(tr.dataset.rate) || 0);
+    const rateInp = tr.querySelector('.rate-input');
+    const rateVal = rateInp?.value;
+    const hasRateInp = Boolean(rateInp);
+    const rateNum = (rateVal !== undefined && String(rateVal).trim() !== '' && !isNaN(parseFloat(rateVal)))
+      ? parseFloat(rateVal)
+      : (hasRateInp ? NaN : (parseFloat(tr.dataset.rate) || 0));
+    const rate = Number.isFinite(rateNum) ? rateNum : 0;
 
     const gstVal  = tr.querySelector('.gst-input')?.value;
     const gstPct  = (gstVal !== undefined && gstVal !== '' && !isNaN(parseFloat(gstVal))) ? parseFloat(gstVal) : (parseFloat(tr.dataset.gstPct) || 0);
 
-    tr.dataset.rate   = rate;
+    tr.dataset.rate   = Number.isFinite(rateNum) ? rateNum : '';
     tr.dataset.gstPct = gstPct;
 
     const res = BC.calcRow(qty, rate, discPct, gstPct, _isGstBill);
@@ -188,8 +210,12 @@ const BillingPage = (() => {
 
     const rows = Array.from(document.querySelectorAll('#bill-table-body .bill-row'));
     const rowResults = rows.map(tr => {
-      const rateVal = tr.querySelector('.rate-input')?.value;
-      const rate    = (rateVal !== undefined && rateVal !== '' && !isNaN(parseFloat(rateVal))) ? parseFloat(rateVal) : (parseFloat(tr.dataset.rate) || 0);
+      const rateInp = tr.querySelector('.rate-input');
+      const rateVal = rateInp?.value;
+      const hasRateInp = Boolean(rateInp);
+      const rate    = (rateVal !== undefined && String(rateVal).trim() !== '' && !isNaN(parseFloat(rateVal)))
+        ? parseFloat(rateVal)
+        : (hasRateInp ? 0 : (parseFloat(tr.dataset.rate) || 0));
       return BC.calcRow(
         parseFloat(tr.querySelector('.qty-input')?.value)  || 0,
         rate,
@@ -311,6 +337,97 @@ const BillingPage = (() => {
     });
   }
 
+  /**
+   * Shared Excel-style keyboard/mouse behavior for numeric table cells (Rate & Discount):
+   * - ArrowDown / ArrowUp navigates within the same column selector and selects the full destination value.
+   * - First click on unfocused cell selects full value; subsequent clicks keep normal caret positioning.
+   * - Decimal sanitization preserves cursor position when filtering non-numeric characters.
+   */
+  function _wireExcelNumericCell(inputEl, tr, opts = {}) {
+    if (!inputEl) return;
+    const { selector, allowNegative = false, onInputParsed, onBlurCleanup } = opts;
+    let selectOnMouseUp = false;
+
+    inputEl.addEventListener('input', () => {
+      const raw = String(inputEl.value || '');
+      let sanitized = allowNegative ? raw.replace(/[^\d.-]/g, '') : raw.replace(/[^\d.]/g, '');
+      if (allowNegative) {
+        const hasLeadingMinus = sanitized.startsWith('-');
+        sanitized = sanitized.replace(/-/g, '');
+        if (hasLeadingMinus) sanitized = '-' + sanitized;
+      }
+      const dotIdx = sanitized.indexOf('.');
+      if (dotIdx !== -1) {
+        sanitized = sanitized.slice(0, dotIdx + 1) + sanitized.slice(dotIdx + 1).replace(/\./g, '');
+      }
+      if (sanitized !== raw) {
+        const caret = (typeof inputEl.selectionStart === 'number') ? inputEl.selectionStart : null;
+        inputEl.value = sanitized;
+        if (caret !== null && typeof inputEl.setSelectionRange === 'function') {
+          const nextPos = Math.max(0, Math.min(sanitized.length, caret - (raw.length - sanitized.length)));
+          try { inputEl.setSelectionRange(nextPos, nextPos); } catch {}
+        }
+      }
+      if (typeof onInputParsed === 'function') {
+        const trimmed = sanitized.trim();
+        const val = trimmed === '' ? NaN : parseFloat(trimmed);
+        onInputParsed(val, trimmed, inputEl, tr);
+      }
+    });
+
+    inputEl.addEventListener('mousedown', () => {
+      selectOnMouseUp = (document.activeElement !== inputEl);
+    });
+
+    inputEl.addEventListener('mouseup', (e) => {
+      if (selectOnMouseUp) {
+        selectOnMouseUp = false;
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (typeof inputEl.select === 'function') inputEl.select();
+      }
+    });
+
+    inputEl.addEventListener('click', () => {
+      if (document.activeElement !== inputEl) {
+        inputEl.focus();
+      }
+    });
+
+    inputEl.addEventListener('focus', () => {
+      _selectRow(tr);
+      if (typeof inputEl.select === 'function') inputEl.select();
+    });
+
+    inputEl.addEventListener('blur', () => {
+      selectOnMouseUp = false;
+      if (typeof onBlurCleanup === 'function') onBlurCleanup();
+    });
+
+    inputEl.addEventListener('keydown', (e) => {
+      if (document.activeElement !== inputEl) return;
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+
+      e.preventDefault();
+      if (typeof e.stopPropagation === 'function') e.stopPropagation();
+
+      const colInputs = Array.from(document.querySelectorAll(selector));
+      const curIdx = colInputs.indexOf(inputEl);
+      if (curIdx === -1) return;
+
+      const targetIdx = (e.key === 'ArrowDown') ? curIdx + 1 : curIdx - 1;
+      if (targetIdx < 0 || targetIdx >= colInputs.length) {
+        return; // Boundary row: stay safely without changing value or focus
+      }
+
+      const targetInput = colInputs[targetIdx];
+      if (targetInput) {
+        targetInput.focus();
+        if (typeof targetInput.select === 'function') targetInput.select();
+        _selectRow(targetInput.closest('.bill-row'));
+      }
+    });
+  }
+
   /* ═══════════════════════════════════════════════════════════════
      ADD PRODUCT TO BILL
      ═══════════════════════════════════════════════════════════════ */
@@ -324,14 +441,16 @@ const BillingPage = (() => {
     _rowCounter++;
     _itemCount++;
 
-    const initialRate = (product.rate !== undefined && product.rate !== '' && !isNaN(parseFloat(product.rate))) ? parseFloat(product.rate) : 0;
-    const productGst  = (product.gst !== undefined && product.gst !== null && !isNaN(parseFloat(product.gst))) ? parseFloat(product.gst) : 0;
-    const effectiveGst = (productGst > 0) ? productGst : (_isGstBill ? 18 : 0);
+    const hasInitialRate = product.rate !== undefined && product.rate !== null && product.rate !== '' && !isNaN(parseFloat(product.rate));
+    const initialRate = hasInitialRate ? parseFloat(product.rate) : null;
+    const hasExplicitGst = product.gst !== undefined && product.gst !== null && product.gst !== '' && !isNaN(parseFloat(product.gst));
+    const productGst  = hasExplicitGst ? parseFloat(product.gst) : 0;
+    const effectiveGst = hasExplicitGst ? ((productGst > 0) ? productGst : (_isGstBill ? 18 : 0)) : 0;
 
     const tr = document.createElement('tr');
     tr.className          = 'bill-row bill-row-animate';
     tr.dataset.rowId      = _rowCounter;
-    tr.dataset.rate       = initialRate;
+    tr.dataset.rate       = hasInitialRate ? initialRate : '';
     tr.dataset.productGst = productGst;
     tr.dataset.gstPct     = effectiveGst;
     tr.dataset.productId  = product.id   || '';
@@ -359,19 +478,19 @@ const BillingPage = (() => {
       </td>
       <td class="col-unit">${_esc(product.unit || '—')}</td>
       <td class="col-rate rate-cell">
-        <input type="number" class="rate-input" id="rate-${_rowCounter}"
-          value="${initialRate}" min="0" step="any"
+        <input type="text" inputmode="decimal" autocomplete="off" class="rate-input" id="rate-${_rowCounter}"
+          value="${hasInitialRate ? initialRate : ''}" placeholder="Enter price"
           aria-label="Rate for ${_esc(product.name)}"
-          style="width:76px;padding:4px 6px;border:1.5px solid #cbd5e1;border-radius:4px;font-weight:700;color:#0f172a;text-align:right" />
+          style="width:76px;padding:4px 6px;border:1.5px solid ${hasInitialRate ? '#cbd5e1' : '#ef4444'};border-radius:4px;font-weight:700;color:#0f172a;text-align:right" />
       </td>
       <td class="col-disc">
-        <input type="number" class="disc-input" id="disc-${_rowCounter}"
-          value="0" min="0" max="100" step="0.5" placeholder="0"
+        <input type="text" inputmode="decimal" autocomplete="off" class="disc-input" id="disc-${_rowCounter}"
+          value="0" placeholder="0"
           aria-label="Disc% for ${_esc(product.name)}" />
       </td>
       <td class="col-gst gst-only-col gst-pct-cell">
         <input type="number" class="gst-input" id="gst-${_rowCounter}"
-          value="${effectiveGst}" min="0" max="100" step="0.5" placeholder="0"
+          value="${hasExplicitGst ? effectiveGst : ''}" min="0" max="100" step="0.5" placeholder="0"
           aria-label="GST% for ${_esc(product.name)}"
           style="width:58px;padding:4px 6px;border:1.5px solid #cbd5e1;border-radius:4px;font-weight:700;color:#0f172a;text-align:right" />
       </td>
@@ -395,8 +514,7 @@ const BillingPage = (() => {
     });
 
     const _onChange = () => _calcAndUpdateRow(tr);
-    qtyInput.addEventListener('input',  _onChange);
-    discInput.addEventListener('input', _onChange);
+    qtyInput.addEventListener('input', _onChange);
 
     if (gstInput) {
       gstInput.addEventListener('input', () => {
@@ -415,13 +533,34 @@ const BillingPage = (() => {
       }, 80));
     }
 
-    rateInput.addEventListener('input', () => {
-      let val = parseFloat(rateInput.value);
-      if (isNaN(val) || val < 0) {
-        val = 0;
+    const _onBlur = () => setTimeout(() => {
+      const f = document.activeElement;
+      if (!f || (!f.classList.contains('name-input') && !f.classList.contains('qty-input') && !f.classList.contains('rate-input') && !f.classList.contains('disc-input') && !f.classList.contains('gst-input'))) {
+        _selectRow(null);
       }
-      tr.dataset.rate = val;
-      _calcAndUpdateRow(tr);
+    }, 80);
+
+    _wireExcelNumericCell(rateInput, tr, {
+      selector: '#bill-table-body .rate-input',
+      allowNegative: true,
+      onInputParsed: (val) => {
+        const valid = Number.isFinite(val) && val > 0;
+        rateInput.style.borderColor = valid ? '#cbd5e1' : '#ef4444';
+        tr.dataset.rate = Number.isFinite(val) && val >= 0 ? val : '';
+        _calcAndUpdateRow(tr);
+      },
+      onBlurCleanup: _onBlur,
+    });
+
+    _wireExcelNumericCell(discInput, tr, {
+      selector: '#bill-table-body .disc-input',
+      allowNegative: false,
+      onInputParsed: (val, trimmed) => {
+        const valid = trimmed === '' || (Number.isFinite(val) && val >= 0 && val <= 100);
+        discInput.style.borderColor = valid ? '' : '#ef4444';
+        _calcAndUpdateRow(tr);
+      },
+      onBlurCleanup: _onBlur,
     });
 
     _wireTabNav(nameInput);
@@ -435,19 +574,9 @@ const BillingPage = (() => {
 
     nameInput.addEventListener('focus', () => _selectRow(tr));
     qtyInput.addEventListener('focus', () => _selectRow(tr));
-    rateInput.addEventListener('focus', () => _selectRow(tr));
-    discInput.addEventListener('focus', () => _selectRow(tr));
 
-    const _onBlur = () => setTimeout(() => {
-      const f = document.activeElement;
-      if (!f || (!f.classList.contains('name-input') && !f.classList.contains('qty-input') && !f.classList.contains('rate-input') && !f.classList.contains('disc-input') && !f.classList.contains('gst-input'))) {
-        _selectRow(null);
-      }
-    }, 80);
     nameInput.addEventListener('blur', _onBlur);
     qtyInput.addEventListener('blur',  _onBlur);
-    rateInput.addEventListener('blur', _onBlur);
-    discInput.addEventListener('blur', _onBlur);
 
     tr.querySelector('.row-delete-btn').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -487,6 +616,7 @@ const BillingPage = (() => {
     const customerName    = (_$('customer-name')?.value  || '').trim().toUpperCase();
     const customerPhone   = (_$('customer-phone')?.value || '').trim();
     const customerAddress = (_$('customer-address')?.value || '').trim();
+    const reference       = (_$('bill-reference')?.value || '').trim();
     const paymentMode     = _$('payment-mode-select')?.value || 'Cash';
     const billDiscAmt     = parseFloat(_$('bill-discount-input')?.value) || 0;
     const billNoText      = (_$('bill-number')?.textContent || '').replace('✓ Saved', '').replace('SAVED ✓', '').replace('EDITING', '').trim();
@@ -495,16 +625,29 @@ const BillingPage = (() => {
     const items = rows.map(tr => {
       const qty     = parseFloat(tr.querySelector('.qty-input')?.value)  || 0;
       const discPct = parseFloat(tr.querySelector('.disc-input')?.value) || 0;
-      const rate    = parseFloat(tr.dataset.rate)   || 0;
+      const rateInp = tr.querySelector('.rate-input');
+      const rateVal = rateInp?.value;
+      const rateTrim = (rateVal !== undefined && rateVal !== null) ? String(rateVal).trim() : '';
+      const hasRateInp = Boolean(rateInp);
+      const parsedRate = rateTrim !== '' ? parseFloat(rateTrim) : (hasRateInp ? NaN : parseFloat(tr.dataset.rate));
+      const missingSellingPrice = !Number.isFinite(parsedRate) || parsedRate <= 0;
+      const rate = Number.isFinite(parsedRate) ? parsedRate : 0;
+      const gstInpVal = tr.querySelector('.gst-input')?.value;
+      const datasetGst = parseFloat(tr.dataset.gstPct);
       const prodGst = parseFloat(tr.dataset.productGst) || 0;
-      const gstPct  = (prodGst > 0) ? prodGst : (_isGstBill ? 18 : 0);
+      const gstPct  = (gstInpVal !== undefined && gstInpVal !== '' && !isNaN(parseFloat(gstInpVal)))
+        ? Math.max(0, parseFloat(gstInpVal))
+        : (!isNaN(datasetGst) ? Math.max(0, datasetGst) : (prodGst > 0 ? prodGst : (_isGstBill ? 18 : 0)));
       const calc    = BC ? BC.calcRow(qty, rate, discPct, gstPct, _isGstBill) : {};
       return {
         productId:   tr.dataset.productId   || null,
         productName: (tr.querySelector('.name-input')?.value || '').trim() || tr.dataset.productName || '',
         hsn:         tr.dataset.hsn         || '',
         unit:        tr.dataset.unit        || '',
-        qty, rate, discPct, gstPct,
+        qty,
+        rate: Number.isFinite(parsedRate) ? parsedRate : null,
+        missingSellingPrice,
+        discPct, gstPct,
         baseAmount:     calc.baseAmount     || 0,
         discountAmount: calc.discountAmount || 0,
         taxableAmount:  calc.taxableAmount  || 0,
@@ -519,7 +662,7 @@ const BillingPage = (() => {
     }));
     const totals = BC ? BC.calcBillTotals(rowResults, billDiscAmt, _isGstBill) : {};
 
-    return { customerName, customerPhone, customerAddress, paymentMode, billNo: billNoText, items, totals };
+    return { customerName, customerPhone, customerAddress, reference, paymentMode, billNo: billNoText, items, totals };
   }
 
   function _saveBill() {
@@ -569,9 +712,12 @@ const BillingPage = (() => {
         return;
       }
 
-      const invalidRateRow = data.items.findIndex(i => i.rate === undefined || i.rate === null || i.rate < 0);
+      const invalidRateRow = data.items.findIndex(i => i.missingSellingPrice || i.rate === undefined || i.rate === null || isNaN(i.rate) || i.rate <= 0);
       if (invalidRateRow !== -1) {
-        _showToast(`⚠️ Row ${invalidRateRow + 1}: Price must be zero or greater.`, 'warning');
+        const itemLabel = data.items[invalidRateRow]?.productName || 'Item';
+        _showToast(`⚠️ Row ${invalidRateRow + 1} (${itemLabel}): Please enter a valid selling price first before saving the invoice.`, 'warning', 3500);
+        const rateInp = document.querySelectorAll('#bill-table-body .rate-input')[invalidRateRow];
+        if (rateInp) { rateInp.focus(); if (typeof rateInp.select === 'function') rateInp.select(); }
         _restoreSaveButtons();
         return;
       }
@@ -595,6 +741,7 @@ const BillingPage = (() => {
           customerName:    data.customerName,
           customerPhone:   data.customerPhone,
           customerAddress: data.customerAddress,
+          reference:       data.reference,
           billType:        _isGstBill ? 'gst' : 'normal',
           paymentMode:     data.paymentMode,
           billNo:          targetNo,
@@ -613,6 +760,7 @@ const BillingPage = (() => {
           _lastSavedBill = result.bill;
           _editingBillId = result.bill.id;
           _editingBillNo = result.bill.billNo || result.bill.invoiceNo;
+          _baselineSignature = _computeFormSignature();
 
           saveBtns.forEach(btn => {
             btn.innerHTML = `Saved ✓`;
@@ -623,7 +771,9 @@ const BillingPage = (() => {
           });
 
           // Redirect to dashboard after 400ms
-          setTimeout(() => {
+          if (_redirectTimer) clearTimeout(_redirectTimer);
+          _redirectTimer = setTimeout(() => {
+            _redirectTimer = null;
             _isSaving = false;
             window.location.hash = 'dashboard';
           }, 400);
@@ -646,6 +796,7 @@ const BillingPage = (() => {
         customerName:    data.customerName,
         customerPhone:   data.customerPhone,
         customerAddress: data.customerAddress,
+        reference:       data.reference,
         billType:        _isGstBill ? 'gst' : 'normal',
         paymentMode:     data.paymentMode,
         billNo:          data.billNo,
@@ -668,6 +819,7 @@ const BillingPage = (() => {
       _lastSavedBill = result.bill;
       _editingBillId = result.bill.id;
       _editingBillNo = result.bill.billNo;
+      _baselineSignature = _computeFormSignature();
       const savedBillNo = result.bill.billNo;
       const saveTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
 
@@ -678,6 +830,8 @@ const BillingPage = (() => {
       if (billNoEl) {
         billNoEl.innerHTML = `${savedBillNo} <span class="saved-badge" style="background:#10b981;color:#fff;padding:2px 8px;border-radius:4px;font-size:0.75rem;font-weight:800;margin-left:8px;display:inline-flex;align-items:center;gap:4px">SAVED ✓</span>`;
       }
+      const manageNoBtn = _$('btn-manage-bill-no');
+      if (manageNoBtn) manageNoBtn.style.display = 'inline-flex';
       _setText('summary-bill-no', savedBillNo);
 
       const viewBtnTop  = _$('btn-view-invoice-top');
@@ -695,7 +849,13 @@ const BillingPage = (() => {
       });
 
       // After 2.5 seconds, enable button as "Update Bill" so further changes update this invoice without duplicates
-      setTimeout(() => {
+      if (_saveUnlockTimer) clearTimeout(_saveUnlockTimer);
+      _saveUnlockTimer = setTimeout(() => {
+        _saveUnlockTimer = null;
+        if (!_editingBillId && !_lastSavedBill) {
+          _isSaving = false;
+          return;
+        }
         saveBtns.forEach(btn => {
           btn.disabled = false;
           btn.classList.remove('disabled-saving', 'btn-saved-success');
@@ -775,20 +935,24 @@ const BillingPage = (() => {
     }
 
     const tempBill = {
-      id:            'PREVIEW',
-      billNo:        data.billNo,
-      date:          _today(),
-      customerName:  data.customerName || 'Walk-in Customer',
-      customerPhone: data.customerPhone || '',
-      customerAddress: data.customerAddress || '',
-      address:       data.customerAddress || '',
-      billType:      _isGstBill ? 'gst' : 'normal',
-      items:         data.items,
-      subtotal:      data.totals.subtotal      || 0,
-      totalGst:      data.totals.totalGst      || 0,
-      billDiscount:  data.totals.billDiscount  || 0,
-      roundOff:      data.totals.roundOff      || 0,
-      grandTotal:    data.totals.grandTotal    || 0,
+      id:                'PREVIEW',
+      billNo:            data.billNo,
+      reference:         data.reference || '',
+      date:              _today(),
+      customerName:      data.customerName || 'Walk-in Customer',
+      customerPhone:     data.customerPhone || '',
+      customerAddress:   data.customerAddress || '',
+      address:           data.customerAddress || '',
+      paymentMode:       data.paymentMode || 'Cash',
+      billType:          _isGstBill ? 'gst' : 'normal',
+      items:             data.items,
+      subtotal:          data.totals.subtotal          || 0,
+      totalItemDiscount: data.totals.totalItemDiscount || 0,
+      totalTaxable:      data.totals.totalTaxable      || 0,
+      totalGst:          data.totals.totalGst          || 0,
+      billDiscount:      data.totals.billDiscount      || 0,
+      roundOff:          data.totals.roundOff          || 0,
+      grandTotal:        data.totals.grandTotal        || 0,
     };
 
     if (typeof InvoicePreview !== 'undefined') {
@@ -797,15 +961,104 @@ const BillingPage = (() => {
   }
 
   /* ═══════════════════════════════════════════════════════════════
-     CLEAR ALL
+     CENTRALIZED NEW BILL RESET & UNSAVED-CHANGES GUARD
      ═══════════════════════════════════════════════════════════════ */
-  function _clearAll() {
-    _rowCounter    = 0;
-    _itemCount     = 0;
-    _selectedRow   = null;
-    _lastSavedBill = null;
-    _editingBillId = null;
-    _editingBillNo = null;
+  function _computeFormSignature() {
+    const rows = Array.from(document.querySelectorAll('#bill-table-body .bill-row')).map(tr => ({
+      productId: tr.dataset.productId || '',
+      productName: (tr.querySelector('.name-input')?.value || '').trim(),
+      qty: String(tr.querySelector('.qty-input')?.value ?? ''),
+      rate: String(tr.querySelector('.rate-input')?.value ?? ''),
+      disc: String(tr.querySelector('.disc-input')?.value ?? ''),
+      gst: String(tr.querySelector('.gst-input')?.value ?? ''),
+    }));
+    return JSON.stringify({
+      isGst: Boolean(_isGstBill),
+      customerName: (_$('customer-name')?.value || '').trim(),
+      customerPhone: (_$('customer-phone')?.value || '').trim(),
+      customerAddress: (_$('customer-address')?.value || '').trim(),
+      reference: (_$('bill-reference')?.value || '').trim(),
+      paymentMode: _$('payment-mode-select')?.value || 'Cash',
+      billDiscount: String(_$('bill-discount-input')?.value ?? '0').trim() || '0',
+      rows,
+    });
+  }
+
+  function _hasUnsavedChanges() {
+    if (!document.getElementById('bill-table-body')) return false;
+    const currentSig = _computeFormSignature();
+    if (_editingBillId || _lastSavedBill) {
+      return Boolean(_baselineSignature) && currentSig !== _baselineSignature;
+    }
+    const base = _emptyBaselineSignature || _baselineSignature;
+    return Boolean(base) && currentSig !== base;
+  }
+
+  function _closeUnsavedChangesModal() {
+    const modal = _$('billing-unsaved-modal');
+    if (modal) {
+      if (modal._kh) document.removeEventListener('keydown', modal._kh);
+      modal.remove();
+    }
+  }
+
+  function _confirmDiscardChanges(onConfirm) {
+    if (_$('billing-unsaved-modal')) return; // Ignore duplicate rapid clicks/shortcuts
+
+    const overlay = document.createElement('div');
+    overlay.id = 'billing-unsaved-modal';
+    overlay.className = 'prod-modal-overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.6);display:flex;align-items:center;justify-content:center;z-index:999999;';
+    overlay.innerHTML = `
+      <div class="prod-modal" role="dialog" aria-modal="true" style="max-width:430px;width:92%;padding:22px 24px;border-radius:12px;background:#fff;box-shadow:0 12px 30px rgba(0,0,0,0.25);">
+        <h3 style="margin:0 0 10px 0;font-size:1.1rem;color:#0f172a;">⚠️ Discard Unsaved Changes?</h3>
+        <p style="margin:0 0 18px 0;color:#475569;font-size:0.88rem;line-height:1.45;">
+          ${_editingBillId
+            ? `You have unsaved edits on <strong>${_esc(_editingBillNo || 'this bill')}</strong>. Starting a new bill will discard those unsaved changes while leaving the saved invoice intact.`
+            : 'The current bill has unsaved items or customer details. Starting a new bill will clear them.'}
+        </p>
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" id="btn-cancel-discard-bill" style="padding:8px 16px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;cursor:pointer;font-weight:600;">Cancel</button>
+          <button type="button" id="btn-confirm-discard-bill" style="padding:8px 16px;border-radius:6px;border:none;background:#f59e0b;color:#0f172a;cursor:pointer;font-weight:700;">Discard &amp; New Bill</button>
+        </div>
+      </div>`;
+
+    document.body.appendChild(overlay);
+
+    const cancelFn = () => _closeUnsavedChangesModal();
+    const confirmFn = () => {
+      _closeUnsavedChangesModal();
+      if (typeof onConfirm === 'function') onConfirm();
+    };
+
+    _$('btn-cancel-discard-bill')?.addEventListener('click', cancelFn);
+    _$('btn-confirm-discard-bill')?.addEventListener('click', confirmFn);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) cancelFn(); });
+    overlay._kh = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelFn();
+      }
+    };
+    document.addEventListener('keydown', overlay._kh);
+  }
+
+  function _clearAll(options = {}) {
+    if (_saveUnlockTimer) { clearTimeout(_saveUnlockTimer); _saveUnlockTimer = null; }
+    if (_redirectTimer)   { clearTimeout(_redirectTimer);   _redirectTimer   = null; }
+    _closeUnsavedChangesModal();
+
+    const wasAlreadyCleanNewBill = !_editingBillId && !_lastSavedBill && !_hasUnsavedChanges() && _itemCount === 0;
+
+    _isRestoringDraft = true;
+    _isSaving         = false;
+    _rowCounter       = 0;
+    _itemCount        = 0;
+    _selectedRow      = null;
+    _lastSavedBill    = null;
+    _editingBillId    = null;
+    _editingBillNo    = null;
+
     localStorage.removeItem('editingInvoiceId');
     localStorage.removeItem('billing_draft');
     localStorage.removeItem('svmh_billing_draft');
@@ -816,21 +1069,42 @@ const BillingPage = (() => {
       pageTitleH1.innerHTML = `${IC.billing} New Bill`;
     }
 
-    _showEmptyState();
-
-    ['customer-name','customer-phone','customer-address'].forEach(id => {
+    ['customer-name','customer-phone','customer-address','bill-reference'].forEach(id => {
       const el = _$(id); if (el) el.value = '';
     });
-    _updateWalkinBadge();
 
-    const si = _$('product-search-input');
-    if (si) si.value = '';
+    const paySelect = _$('payment-mode-select');
+    if (paySelect) paySelect.value = _getDefaultPaymentMode();
 
     const bd = _$('bill-discount-input');
     if (bd) bd.value = '0';
 
-    const newNo = (typeof DB !== 'undefined') ? DB.nextBillNo() : _billNo();
-    _setText('bill-number', newNo);
+    const manageNoBtn = _$('btn-manage-bill-no');
+    if (manageNoBtn) manageNoBtn.style.display = 'none';
+
+    const si = _$('product-search-input');
+    if (si) {
+      si.value = '';
+      if (typeof ProductSearch !== 'undefined' && typeof DB !== 'undefined' && DB.Products) {
+        ProductSearch.init(si, _onProductSelected, () => DB.Products.all());
+      }
+    }
+
+    _toggleBillType(false, true);
+    _showEmptyState();
+    _updateWalkinBadge();
+    _recalcBillTotals();
+
+    const existingDisplayedNo = (_$('summary-bill-no')?.textContent || '').trim();
+    const shouldKeepUnusedNo = !options.forceNewNo && wasAlreadyCleanNewBill && /^SVMH-\d{6}-\d+$/.test(existingDisplayedNo);
+    const newNo = shouldKeepUnusedNo
+      ? existingDisplayedNo
+      : ((typeof DB !== 'undefined') ? DB.nextBillNo() : _billNo());
+    const billNoEl = _$('bill-number');
+    if (billNoEl) {
+      billNoEl.innerHTML = _esc(newNo);
+      billNoEl.textContent = newNo;
+    }
     _setText('summary-bill-no', newNo);
 
     // Hide View Invoice buttons for new draft
@@ -844,9 +1118,39 @@ const BillingPage = (() => {
       if (btn) {
         btn.disabled = false;
         btn.innerHTML = `${IC.save} Save Bill`;
+        btn.style.backgroundColor = '';
+        btn.style.color = '';
+        btn.style.borderColor = '';
         btn.classList.remove('disabled-saving', 'btn-saved-success');
       }
     });
+
+    _isRestoringDraft = false;
+    _emptyBaselineSignature = _computeFormSignature();
+    _baselineSignature = _emptyBaselineSignature;
+
+    if (!options.skipFocus) {
+      setTimeout(() => { const inp = _$('product-search-input'); if (inp) { inp.focus(); inp.select(); } }, 50);
+    }
+  }
+
+  function startNewBill(options = {}) {
+    const force = Boolean(options && options.force);
+    const silent = Boolean(options && options.silent);
+    const execute = () => {
+      _clearAll(options);
+      if (!silent) {
+        _showToast('📄 New bill started', 'info');
+      }
+    };
+
+    if (!force && _hasUnsavedChanges()) {
+      _confirmDiscardChanges(execute);
+      return false;
+    }
+
+    execute();
+    return true;
   }
 
   /* ═══════════════════════════════════════════════════════════════
@@ -892,9 +1196,7 @@ const BillingPage = (() => {
 
     KeyboardShortcuts.register('ctrl+n', (e) => {
       e.preventDefault();
-      _clearAll();
-      _showToast('📄 New bill started', 'info');
-      setTimeout(() => { const inp = _$('product-search-input'); if (inp) inp.focus(); }, 60);
+      startNewBill();
     });
 
     KeyboardShortcuts.register('delete', (e) => {
@@ -904,6 +1206,10 @@ const BillingPage = (() => {
     });
 
     KeyboardShortcuts.register('escape', () => {
+      if (_$('billing-unsaved-modal')) {
+        _closeUnsavedChangesModal();
+        return;
+      }
       const qaOverlay = document.getElementById('quick-add-modal-overlay');
       if (qaOverlay && qaOverlay.classList.contains('qa-overlay-visible')) {
         _closeQuickAddModal();
@@ -1158,7 +1464,7 @@ const BillingPage = (() => {
       }
       const si = _$('product-search-input');
       if (si && typeof ProductSearch !== 'undefined' && typeof DB !== 'undefined') {
-        ProductSearch.init(si, _onProductSelected, DB.Products.all());
+        ProductSearch.init(si, _onProductSelected, () => DB.Products.all());
       }
     }
 
@@ -1212,6 +1518,7 @@ const BillingPage = (() => {
           <button class="btn btn-print" id="btn-view-invoice-top" style="display:none" title="View / Print Invoice">
             ${IC.eye} View Invoice
           </button>
+          <button class="btn btn-print" id="btn-new-bill-top" title="Ctrl+N">＋ New Bill</button>
           <button class="btn btn-print" id="btn-print-top" title="Ctrl+P">${IC.print} Print</button>
           <button class="btn btn-save"  id="btn-save-top"  title="Ctrl+S">${IC.save} Save Bill</button>
         </div>
@@ -1259,6 +1566,16 @@ const BillingPage = (() => {
                     autocomplete="off" />
                 </div>
               </div>
+              <div class="bill-info-field">
+                <label for="bill-reference">Bill Name / Reference
+                  <span class="field-optional">Optional</span>
+                </label>
+                <div class="field-value">
+                  <input id="bill-reference" type="text"
+                    placeholder="e.g. DA21 - Bathroom Renovation"
+                    autocomplete="off" />
+                </div>
+              </div>
               <div class="bill-info-field" style="grid-column:1/-1">
                 <div class="walkin-helper-row">
                   <span class="walkin-helper-text">Walk-in customer (optional details)</span>
@@ -1280,8 +1597,9 @@ const BillingPage = (() => {
               </div>
               <div class="bill-info-field">
                 <label>Bill Number</label>
-                <div class="field-value">
+                <div class="field-value" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                   <span class="bill-number-badge" id="bill-number">${billNo}</span>
+                  <button type="button" id="btn-manage-bill-no" style="display:none;padding:3px 8px;border-radius:5px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:0.72rem;font-weight:700;cursor:pointer" title="Edit Bill Reference / Invoice Number">🏷️ Ref / No.</button>
                 </div>
               </div>
               <div class="bill-info-field">
@@ -1468,7 +1786,7 @@ const BillingPage = (() => {
             <button class="btn-action btn-action-save"  id="btn-save-main"  title="Ctrl+S">${IC.save} Save Bill</button>
             <button class="btn-action btn-action-print" id="btn-view-invoice-main" style="display:none" title="View / Print Invoice">${IC.eye} View Invoice</button>
             <button class="btn-action btn-action-print" id="btn-print-main" title="Ctrl+P">${IC.print} Print Bill</button>
-            <button class="btn-action btn-action-clear" id="btn-clear-main" title="Ctrl+N">${IC.clear} Clear All</button>
+            <button class="btn-action btn-action-clear" id="btn-clear-main" title="Ctrl+N">${IC.clear} New Bill / Clear</button>
           </div>
 
         </div><!-- /billing-right -->
@@ -1491,12 +1809,18 @@ const BillingPage = (() => {
 
     if (typeof ProductSearch   !== 'undefined') ProductSearch.destroy();
     if (typeof KeyboardShortcuts !== 'undefined') KeyboardShortcuts.clear();
+    if (_saveUnlockTimer) { clearTimeout(_saveUnlockTimer); _saveUnlockTimer = null; }
+    if (_redirectTimer)   { clearTimeout(_redirectTimer);   _redirectTimer   = null; }
+    _closeUnsavedChangesModal();
 
     _rowCounter    = 0;
     _itemCount     = 0;
     _selectedRow   = null;
     _isGstBill     = false;
     _lastSavedBill = null;
+    _editingBillId = null;
+    _editingBillNo = null;
+    _isSaving      = false;
     clearTimeout(_toastTimer);
 
     const billNo = (typeof DB !== 'undefined') ? DB.nextBillNo() : _billNo();
@@ -1512,11 +1836,10 @@ const BillingPage = (() => {
 
     const si = _$('product-search-input');
     if (si && typeof ProductSearch !== 'undefined') {
-      const dbProducts = (typeof DB !== 'undefined') ? DB.Products.all() : null;
-      const prodList   = (dbProducts && dbProducts.length > 0)
-        ? dbProducts
+      const prodSource = (typeof DB !== 'undefined' && DB.Products)
+        ? () => DB.Products.all()
         : (typeof SampleProducts !== 'undefined' ? SampleProducts : []);
-      ProductSearch.init(si, _onProductSelected, prodList);
+      ProductSearch.init(si, _onProductSelected, prodSource);
     }
 
     _$('btt-gst')?.addEventListener('click',    () => { _toggleBillType(true); _saveDraft(); });
@@ -1532,11 +1855,32 @@ const BillingPage = (() => {
       _saveDraft();
     });
     _$('payment-mode-select')?.addEventListener('change', _saveDraft);
+    _$('bill-reference')?.addEventListener('input', _saveDraft);
+    _$('btn-manage-bill-no')?.addEventListener('click', () => {
+      if (_editingBillId && typeof openBillManagementModal === 'function') {
+        openBillManagementModal(_editingBillId, (updated) => {
+          if (!updated) return;
+          _lastSavedBill = updated;
+          _editingBillNo = updated.billNo || updated.invoiceNo;
+          localStorage.setItem('editingInvoiceId', _editingBillNo);
+          const refEl = _$('bill-reference');
+          if (refEl) refEl.value = updated.reference || '';
+          const billNoEl = _$('bill-number');
+          if (billNoEl) {
+            billNoEl.innerHTML = `${_editingBillNo} <span class="editing-badge" style="background:#f59e0b;color:#0f172a;padding:2px 8px;border-radius:4px;font-size:0.72rem;font-weight:800;margin-left:8px">EDITING</span>`;
+          }
+          _setText('summary-bill-no', _editingBillNo);
+          const pageTitleH1 = document.querySelector('.billing-header-bar .page-title h1');
+          if (pageTitleH1) pageTitleH1.innerHTML = `${IC.billing} Edit Bill - ${_editingBillNo}`;
+        });
+      }
+    });
 
-    _$('btn-clear-main')?.addEventListener('click', () => {
-      _clearAll();
-      _showToast('📄 New bill started', 'info');
-      setTimeout(() => { const inp = _$('product-search-input'); if (inp) inp.focus(); }, 50);
+    ['btn-new-bill-top', 'btn-clear-main'].forEach(id => {
+      _$(id)?.addEventListener('click', (e) => {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        startNewBill();
+      });
     });
 
     ['btn-save-top','btn-save-main'].forEach(id => {
@@ -1577,8 +1921,12 @@ const BillingPage = (() => {
 
     _toggleBillType(false, true);
     _updateWalkinBadge();
+    const initPaySelect = _$('payment-mode-select');
+    if (initPaySelect) initPaySelect.value = _getDefaultPaymentMode();
     _registerShortcuts();
     _recalcBillTotals();
+    _emptyBaselineSignature = _computeFormSignature();
+    _baselineSignature = _emptyBaselineSignature;
 
     const editingId = localStorage.getItem('editingInvoiceId');
     if (editingId && typeof DB !== 'undefined') {
@@ -1615,6 +1963,7 @@ const BillingPage = (() => {
 
       const draft = {
         billNo: data.billNo,
+        reference: data.reference || '',
         customerName: data.customerName,
         customerPhone: data.customerPhone,
         customerAddress: data.customerAddress,
@@ -1670,6 +2019,7 @@ const BillingPage = (() => {
       const custNameEl = _$('customer-name'); if (custNameEl) custNameEl.value = (draft.customerName || '').toUpperCase();
       const custPhoneEl = _$('customer-phone'); if (custPhoneEl) custPhoneEl.value = draft.customerPhone || '';
       const custAddrEl = _$('customer-address'); if (custAddrEl) custAddrEl.value = draft.customerAddress || '';
+      const refEl = _$('bill-reference'); if (refEl) refEl.value = draft.reference || '';
       const paySelect = _$('payment-mode-select'); if (paySelect) paySelect.value = draft.paymentMode || 'Cash';
       const discInput = _$('bill-discount-input'); if (discInput) discInput.value = draft.billDiscount || 0;
 
@@ -1733,6 +2083,10 @@ const BillingPage = (() => {
      LOAD BILL FOR EDITING
      ═══════════════════════════════════════════════════════════════ */
   function loadBillForEdit(billOrNo) {
+    if (_saveUnlockTimer) { clearTimeout(_saveUnlockTimer); _saveUnlockTimer = null; }
+    if (_redirectTimer)   { clearTimeout(_redirectTimer);   _redirectTimer   = null; }
+    _closeUnsavedChangesModal();
+
     let bill = null;
     if (typeof billOrNo === 'object' && billOrNo !== null) {
       bill = billOrNo;
@@ -1745,8 +2099,12 @@ const BillingPage = (() => {
       return;
     }
 
-    _editingBillId = bill.id;
-    _editingBillNo = bill.billNo || bill.invoiceNo;
+    const prevRestoring = _isRestoringDraft;
+    _isRestoringDraft = true;
+    _isSaving         = false;
+    _lastSavedBill    = null;
+    _editingBillId    = bill.id;
+    _editingBillNo    = bill.billNo || bill.invoiceNo;
 
     // Clear existing table and rows
     const tbody = _$('bill-table-body');
@@ -1762,6 +2120,14 @@ const BillingPage = (() => {
     if (custPhoneEl) custPhoneEl.value = bill.customerPhone || '';
     const custAddrEl = _$('customer-address');
     if (custAddrEl) custAddrEl.value = bill.customerAddress || bill.address || '';
+    const refEl = _$('bill-reference');
+    if (refEl) refEl.value = bill.reference || '';
+    const manageNoBtn = _$('btn-manage-bill-no');
+    if (manageNoBtn) manageNoBtn.style.display = 'inline-flex';
+    const viewBtnTop  = _$('btn-view-invoice-top');
+    const viewBtnMain = _$('btn-view-invoice-main');
+    if (viewBtnTop)  viewBtnTop.style.display  = 'none';
+    if (viewBtnMain) viewBtnMain.style.display = 'none';
 
     const paySelect = _$('payment-mode-select');
     if (paySelect) paySelect.value = bill.paymentMode || bill.paymentMethod || 'Cash';
@@ -1769,7 +2135,7 @@ const BillingPage = (() => {
     const discInput = _$('bill-discount-input');
     if (discInput) discInput.value = bill.billDiscount || 0;
 
-    _toggleBillType(bill.billType === 'gst');
+    _toggleBillType(bill.billType === 'gst', true);
     _updateWalkinBadge();
 
     const billNoEl = _$('bill-number');
@@ -1798,19 +2164,32 @@ const BillingPage = (() => {
         hsn:   it.hsn || '',
         unit:  it.unit || 'Nos',
         brand: it.brand || '',
-      }, it.qty || it.quantity || 1);
+      }, it.qty || it.quantity || 1, { isSilent: true });
 
       const lastRow = _$('bill-table-body')?.lastElementChild;
       if (lastRow) {
+        if (it.rate !== undefined) {
+          const rateEl = lastRow.querySelector('.rate-input');
+          if (rateEl) rateEl.value = it.rate;
+          lastRow.dataset.rate = it.rate;
+        }
         const discEl = lastRow.querySelector('.disc-input');
         if (discEl && (it.discPct || it.discount)) {
           discEl.value = it.discPct || it.discount || 0;
-          _calcAndUpdateRow(lastRow);
         }
+        const loadedGst = (it.gstPct !== undefined) ? it.gstPct : it.gst;
+        if (loadedGst !== undefined) {
+          const gstEl = lastRow.querySelector('.gst-input');
+          if (gstEl) gstEl.value = loadedGst;
+          lastRow.dataset.gstPct = loadedGst;
+        }
+        _calcAndUpdateRow(lastRow);
       }
     });
 
     _recalcBillTotals();
+    _isRestoringDraft = prevRestoring;
+    _baselineSignature = _computeFormSignature();
 
     // Update Save button text to "Update Bill"
     ['btn-save-top','btn-save-main'].forEach(id => {
@@ -1828,5 +2207,5 @@ const BillingPage = (() => {
     _showToast(`Loaded Bill ${_editingBillNo} for editing`, 'info', 2500);
   }
 
-  return { render, loadBillForEdit };
+  return { render, loadBillForEdit, startNewBill, hasUnsavedChanges: _hasUnsavedChanges };
 })();

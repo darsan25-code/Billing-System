@@ -5,9 +5,15 @@
  * Project: Sree Vel Murugan Hardware and Tiles – Billing System
  */
 
-document.addEventListener('DOMContentLoaded', () => {
-  // Initialise local database (seeds products on first run)
-  if (typeof DB !== 'undefined') DB.init();
+document.addEventListener('DOMContentLoaded', async () => {
+  // Initialise local database (with safe IndexedDB recovery if localStorage was cleared)
+  if (typeof DB !== 'undefined') {
+    if (typeof DB.initAsync === 'function') {
+      await DB.initAsync();
+    } else {
+      DB.init();
+    }
+  }
 
   // Mount layout components
   Sidebar.mount(document.getElementById('sidebar'));

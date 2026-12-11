@@ -292,6 +292,74 @@
   border-left: 3px solid #3b82f6;
 }
 
+.prod-row.prod-row-checked {
+  background-color: #fefce8 !important;
+}
+
+.prod-chk-cell {
+  width: 38px;
+}
+
+.prod-row-checkbox,
+#prod-select-all {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: #ef4444;
+  vertical-align: middle;
+}
+
+.prod-bulk-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  transition: all 0.15s ease;
+}
+
+.prod-bulk-actions.has-selection {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.prod-selected-count {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.prod-bulk-actions.has-selection .prod-selected-count {
+  color: #991b1b;
+}
+
+.btn-delete-selected {
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid #fca5a5;
+  background: #ef4444;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-delete-selected:hover:not(:disabled) {
+  background: #dc2626;
+}
+
+.btn-delete-selected:disabled {
+  background: #f1f5f9;
+  color: #94a3b8;
+  border-color: #cbd5e1;
+  cursor: not-allowed;
+}
+
 .prod-code-chip {
   background: #f1f5f9;
   color: #334155;

@@ -34,11 +34,15 @@ const DashboardPage = (() => {
   });
 
   const _esc = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-  const _todayISO = () => new Date().toISOString().split('T')[0];
+  const _localDateISO = (d = new Date()) => {
+    const dt = (d instanceof Date) ? d : new Date(d);
+    if (isNaN(dt.getTime())) return '';
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  };
+  const _todayISO = () => _localDateISO(new Date());
   const _yesterdayISO = () => {
     const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return d.toISOString().split('T')[0];
+    return _localDateISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1));
   };
 
   /* ── SVG icons ──────────────────────────────────────────────── */
@@ -253,19 +257,21 @@ const DashboardPage = (() => {
 
     const todayStr = _todayISO();
     if (_dateFilter === 'today') {
-      result = result.filter(b => b.date === todayStr);
+      result = result.filter(b => (b.date || _localDateISO(b.createdAt)) === todayStr);
     } else if (_dateFilter === 'yesterday') {
       const yest = _yesterdayISO();
-      result = result.filter(b => b.date === yest);
+      result = result.filter(b => (b.date || _localDateISO(b.createdAt)) === yest);
     } else if (_dateFilter === 'week') {
-      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      result = result.filter(b => b.date >= weekAgo);
+      const now = new Date();
+      const weekAgo = _localDateISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7));
+      result = result.filter(b => (b.date || _localDateISO(b.createdAt)) >= weekAgo);
     } else if (_dateFilter === 'month') {
-      const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      result = result.filter(b => b.date >= monthAgo);
+      const now = new Date();
+      const monthAgo = _localDateISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30));
+      result = result.filter(b => (b.date || _localDateISO(b.createdAt)) >= monthAgo);
     } else if (_dateFilter === 'custom') {
       result = result.filter(b => {
-        const d = b.date || b.createdAt?.split('T')[0];
+        const d = b.date || _localDateISO(b.createdAt);
         if (_customStart && d < _customStart) return false;
         if (_customEnd   && d > _customEnd)   return false;
         return true;
@@ -277,15 +283,22 @@ const DashboardPage = (() => {
       result = result.filter(b => {
         const no   = String(b.billNo || '').toLowerCase();
         const inv  = String(b.invoiceNo || '').toLowerCase();
+        const ref  = String(b.reference || b.billName || '').toLowerCase();
+        const hist = Array.isArray(b.billNumberHistory)
+          ? b.billNumberHistory.map(h => `${h.oldBillNo || ''} ${h.newBillNo || ''}`).join(' ').toLowerCase()
+          : '';
         const id   = String(b.id || '').toLowerCase();
         const cust = String(b.customerName || '').toLowerCase();
         const phone= String(b.customerPhone || '').toLowerCase();
         const mode = String(b.paymentMode || b.paymentMethod || 'cash').toLowerCase();
         const date = String(b.date || b.createdAt || '').toLowerCase();
         const addr = String(b.customerAddress || b.address || '').toLowerCase();
-        const itemsStr = (b.items || []).map(i => (i.productName || i.name || '')).join(' ').toLowerCase();
+        const itemsSource = (b.items && b.items.length > 0)
+          ? b.items
+          : (typeof DB !== 'undefined' && DB.BillItems ? DB.BillItems.forBill(b.id) : []);
+        const itemsStr = itemsSource.map(i => (i.productName || i.name || '')).join(' ').toLowerCase();
 
-        return no.includes(q) || inv.includes(q) || id.includes(q) || cust.includes(q) || phone.includes(q) || mode.includes(q) || date.includes(q) || addr.includes(q) || itemsStr.includes(q);
+        return no.includes(q) || inv.includes(q) || ref.includes(q) || hist.includes(q) || id.includes(q) || cust.includes(q) || phone.includes(q) || mode.includes(q) || date.includes(q) || addr.includes(q) || itemsStr.includes(q);
       });
     }
 
@@ -312,7 +325,7 @@ const DashboardPage = (() => {
         </div>
       </div>
 
-      <div class="dash-body">
+      <div class="dash-body" tabindex="-1">
 
         <!-- STATS GRID -->
         <div class="stats-grid">
@@ -391,14 +404,14 @@ const DashboardPage = (() => {
               
               <!-- Multi-Search Input -->
               <div style="position:relative;flex:1;min-width:260px">
-                <input type="text" id="dash-bill-search" placeholder="Search bill no, customer, phone, payment mode, date..."
+                <input type="text" id="dash-bill-search" placeholder="Search invoice no, old no, bill reference, customer, phone..."
                   value="${_esc(_searchQuery)}"
                   style="width:100%;padding:7px 12px 7px 32px;border-radius:6px;border:1.5px solid #cbd5e1;font-size:0.82rem" />
                 <span style="position:absolute;left:10px;top:8px;color:#94a3b8">${IC.search}</span>
               </div>
 
               <!-- Date Filters Buttons -->
-              <div style="display:flex;align-items:center;gap:6px">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <span style="font-size:0.75rem;font-weight:700;color:#475569">Filter:</span>
                 <button class="rpt-filter-btn ${_dateFilter==='all'?'active':''}" data-df="all">All</button>
                 <button class="rpt-filter-btn ${_dateFilter==='today'?'active':''}" data-df="today">Today</button>
@@ -458,9 +471,16 @@ const DashboardPage = (() => {
       const isWalkin      = !custName || custName.toLowerCase().includes('walk-in');
       const payMode       = b.paymentMode || b.paymentMethod || 'Cash';
 
+      const refTag = b.reference ? `<div style="font-size:0.72rem;color:#475569;font-weight:600;margin-top:2px">🏷️ ${_esc(b.reference)}</div>` : '';
+      const histArr = Array.isArray(b.billNumberHistory) ? b.billNumberHistory : [];
+      const histTag = histArr.length > 0 ? `<div style="font-size:0.68rem;color:#94a3b8">Prev: ${_esc(histArr[histArr.length - 1].oldBillNo)}</div>` : '';
+
       return `
         <tr class="dash-bill-row" data-bill-id="${_esc(b.id)}" data-bill-no="${_esc(b.billNo)}" data-cust-name="${_esc(custName)}" data-amount="${_esc(amount)}">
-          <td><span class="bill-no-badge">${b.billNo || '—'}</span></td>
+          <td>
+            <span class="bill-no-badge">${b.billNo || '—'}</span>
+            ${refTag}${histTag}
+          </td>
           <td>
             <div class="cust-name-cell">${_esc(isWalkin ? 'Walk-in Customer' : custName)}</div>
             ${b.customerPhone ? `<div class="cust-phone-cell">${_esc(b.customerPhone)}</div>` : ''}
@@ -480,6 +500,9 @@ const DashboardPage = (() => {
               ${!isTrash ? `
               <button class="dash-btn-action btn-dash-edit" data-no="${_esc(b.billNo)}" title="Edit Bill">
                 ${IC.edit} Edit
+              </button>
+              <button class="dash-btn-action btn-dash-manage" data-id="${_esc(b.id)}" data-no="${_esc(b.billNo)}" title="Edit Bill Reference / Invoice Number">
+                🏷️ Ref / No.
               </button>` : ''}
               <button class="dash-btn-action btn-dash-print" data-no="${_esc(b.billNo)}" title="Print Invoice">
                 ${IC.print} Print
@@ -557,7 +580,15 @@ const DashboardPage = (() => {
 
     page.addEventListener('click', (e) => {
       // Navigation & Header buttons
-      if (e.target.closest('#qa-new-bill') || e.target.closest('#qa-empty-new-bill')) { navigate('billing'); return; }
+      if (e.target.closest('#qa-new-bill') || e.target.closest('#qa-empty-new-bill')) {
+        localStorage.removeItem('editingInvoiceId');
+        if (window.location.hash === '#billing' && typeof BillingPage !== 'undefined' && BillingPage.startNewBill) {
+          BillingPage.startNewBill();
+        } else {
+          navigate('billing');
+        }
+        return;
+      }
       if (e.target.closest('#qa-products'))  { navigate('products');  return; }
       if (e.target.closest('#qa-customers')) { navigate('customers'); return; }
       if (e.target.closest('#qa-reports'))   { navigate('reports');   return; }
@@ -639,6 +670,17 @@ const DashboardPage = (() => {
         return;
       }
 
+      // Manage Bill Reference / Invoice Number Button
+      const manageBtn = e.target.closest('.btn-dash-manage');
+      if (manageBtn) {
+        e.stopPropagation();
+        const id = manageBtn.dataset.id || manageBtn.dataset.no;
+        if (typeof openBillManagementModal === 'function' && id) {
+          openBillManagementModal(id, () => _updateUI());
+        }
+        return;
+      }
+
       // Print Button
       const printBtn = e.target.closest('.btn-dash-print');
       if (printBtn) {
@@ -646,7 +688,15 @@ const DashboardPage = (() => {
         const no = printBtn.dataset.no;
         if (typeof InvoicePreview !== 'undefined') {
           InvoicePreview.show(no);
-          setTimeout(() => window.print(), 300);
+          setTimeout(() => {
+            if (typeof printCurrentWindowWithTitle === 'function') {
+              const previewEl = document.getElementById('invoice-preview');
+              const pdfTitle = previewEl?.getAttribute?.('data-pdf-title') || previewEl?.dataset?.pdfTitle;
+              printCurrentWindowWithTitle(pdfTitle);
+            } else {
+              window.print();
+            }
+          }, 300);
         }
         return;
       }
@@ -743,6 +793,15 @@ const DashboardPage = (() => {
 
     /* Bind events once */
     initializeDashboardEvents(page, container);
+
+    /* Focus scroll area safely so PageDown/PageUp/Home/End work immediately */
+    const dashBody = page.querySelector('.dash-body');
+    if (dashBody && typeof dashBody.focus === 'function') {
+      const ae = document.activeElement;
+      if (!ae || ae === document.body || (typeof ae.closest === 'function' && ae.closest('.sidebar'))) {
+        try { dashBody.focus({ preventScroll: true }); } catch (_) {}
+      }
+    }
   }
 
   return { render, initializeDashboardEvents };

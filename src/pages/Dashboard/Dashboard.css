@@ -22,15 +22,14 @@
 .dashboard-page {
   display: flex;
   flex-direction: column;
+  flex: 1 1 0%;
   height: 100%;
+  min-height: 0;
+  min-width: 0;
   background: var(--dash-surface);
   font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
-  overflow: auto;
-  min-width: 0;
+  overflow: hidden;
 }
-
-.dashboard-page::-webkit-scrollbar { width: 6px; height: 6px; }
-.dashboard-page::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 99px; }
 
 /* ---------- Header ---------- */
 .dash-header {
@@ -87,12 +86,25 @@
 
 /* ---------- Body scroll area ---------- */
 .dash-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
   padding: 28px 32px 40px;
   display: flex;
   flex-direction: column;
   gap: 26px;
-  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
 }
+
+.dash-body > * {
+  flex-shrink: 0;
+}
+
+.dash-body::-webkit-scrollbar { width: 6px; height: 6px; }
+.dash-body::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 99px; }
+.dash-body:focus { outline: none; }
 
 /* ---------- Stats grid ---------- */
 .stats-grid {
@@ -212,6 +224,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-bottom: 14px;
 }
 
@@ -285,6 +299,7 @@
   border: 1px solid var(--dash-border);
   box-shadow: var(--dash-shadow);
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .recent-bills-card-hd {
