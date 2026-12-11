@@ -4609,6 +4609,183 @@ async function runPhase32A7Tests() {
   });
 }
 
+async function runGstPrintAlignmentTests() {
+  console.log('\n--- Running GST Invoice A4 Print Alignment Regression Tests ---');
+
+  await runAsyncTest('Test 104: GST invoice (1 product) builds 3 complete independent copies with explicit QR dimensions & A4 rules', async () => {
+    const { env, ctx, openedPrintDocs } = loadInvoicePreviewEnv();
+    await ctx.DB.initAsync();
+    const row = ctx.BillingCalculator.calcRow(1, 55, 0, 18, true);
+    const tot = ctx.BillingCalculator.calcBillTotals([row], 0, true);
+    ctx.InvoicePreview.show({
+      id: 'GST-1P',
+      billNo: 'SVMH-202612-0001',
+      date: '2026-12-11',
+      customerName: 'Walk-in Customer',
+      paymentMode: 'Cash',
+      billType: 'gst',
+      items: [{ productName: 'PVC 110MM(6KG)', hsn: '39172390', qty: 1, unit: 'Metre', rate: 55, discPct: 0, gstPct: 18, ...row }],
+      subtotal: tot.subtotal,
+      totalTaxable: tot.totalTaxable,
+      totalGst: tot.totalGst,
+      billDiscount: 0,
+      roundOff: tot.roundOff,
+      grandTotal: tot.grandTotal,
+    });
+
+    const pages = env.mockDoc.querySelectorAll('#invoice-preview .inv-copy-page');
+    assert(pages.length === 3, `Expected 3 GST copies, got ${pages.length}`);
+    const labels = pages.map(p => p.getAttribute('data-copy-label'));
+    assert(labels[0] === 'ORIGINAL FOR RECIPIENT' && labels[1] === 'DUPLICATE FOR TRANSPORTER' && labels[2] === 'TRIPLICATE FOR SUPPLIER', `Unexpected copy labels: ${labels.join(', ')}`);
+
+    pages.forEach((p, idx) => {
+      const h = p.innerHTML;
+      assert(h.includes('SREE VEL MURUGAN HARDWARE &amp; TILES') || h.includes('SREE VEL MURUGAN HARDWARE'), `Copy ${idx + 1} missing header`);
+      assert(h.includes('PVC 110MM(6KG)'), `Copy ${idx + 1} missing line item`);
+      assert(h.includes('Amount in Words:'), `Copy ${idx + 1} missing Amount in Words`);
+      assert(h.includes('Authorized Signatory') && h.includes('Customer Signature'), `Copy ${idx + 1} missing signatures`);
+      assert(h.includes('width="48" height="48"') && h.includes('Scan to find us on Google'), `Copy ${idx + 1} missing explicit 48x48 QR SVG`);
+    });
+
+    ctx.printInvoice();
+    assert(openedPrintDocs.length === 1, 'printInvoice did not open print document');
+    const html = openedPrintDocs[0].document.written;
+    assert(html.includes('SVMH-202612-0001_Tax-Invoice'), 'Suggested PDF title missing');
+    assert(html.includes('break-before: page') && html.includes('break-after: page') && html.includes('break-after: auto'), 'Print document missing copy page break rules');
+  });
+
+  await runAsyncTest('Test 105: GST invoice (10 products, long descriptions, mixed HSN & GST slabs) renders identically across 3 copies', async () => {
+    const { env, ctx, openedPrintDocs } = loadInvoicePreviewEnv();
+    await ctx.DB.initAsync();
+    const slabs = [0, 5, 12, 18, 28, 0, 5, 12, 18, 28];
+    const items = slabs.map((gstPct, i) => {
+      const name = `Heavy Duty Finolex UPVC Schedule 80 High Pressure Plumbing Pipe Extra Long Description Line Item Number ${i + 1} (Batch-${100 + i})`;
+      const row = ctx.BillingCalculator.calcRow(i + 1, 250 + i * 15, 0, gstPct, true);
+      return { productName: name, hsn: `3917${10 + i}`, qty: i + 1, unit: 'Metre', rate: 250 + i * 15, discPct: 0, gstPct, ...row };
+    });
+    const tot = ctx.BillingCalculator.calcBillTotals(items, 0, true);
+    ctx.InvoicePreview.show({
+      id: 'GST-10P',
+      billNo: 'SVMH-202612-0010',
+      date: '2026-12-11',
+      customerName: 'Sri Lakshmi Constructions Pvt Ltd',
+      billType: 'gst',
+      items,
+      subtotal: tot.subtotal,
+      totalTaxable: tot.totalTaxable,
+      totalGst: tot.totalGst,
+      billDiscount: 0,
+      roundOff: tot.roundOff,
+      grandTotal: tot.grandTotal,
+    });
+
+    const pages = env.mockDoc.querySelectorAll('#invoice-preview .inv-copy-page');
+    assert(pages.length === 3, `Expected 3 GST copies for 10 items, got ${pages.length}`);
+    pages.forEach((p, idx) => {
+      assert(p.innerHTML.includes('391710') && p.innerHTML.includes('391719') && p.innerHTML.includes('28%'), `Copy ${idx + 1} missing HSN/GST slab details`);
+      assert(p.innerHTML.includes('Extra Long Description Line Item Number 10'), `Copy ${idx + 1} truncated long description`);
+    });
+
+    ctx.printInvoice();
+    const html = openedPrintDocs[0].document.written;
+    assert(html.includes('overflow-wrap: anywhere') && html.includes('table-layout: fixed'), 'Print CSS missing long-description wrapping & fixed table layout');
+  });
+
+  await runAsyncTest('Test 106: Retail Bill prints strictly as 1 copy without GST labels and keeps Retail-Bill PDF title', async () => {
+    const { env, ctx, openedPrintDocs } = loadInvoicePreviewEnv();
+    await ctx.DB.initAsync();
+    ctx.InvoicePreview.show({
+      id: 'RET-1',
+      billNo: 'SVMH-202612-0002',
+      date: '2026-12-11',
+      customerName: 'Cash Counter Client',
+      billType: 'normal',
+      items: [{ productName: 'White Cement 1kg', qty: 2, unit: 'Kg', rate: 45, rowTotal: 90 }],
+      subtotal: 90,
+      grandTotal: 90,
+    });
+
+    const pages = env.mockDoc.querySelectorAll('#invoice-preview .inv-copy-page');
+    assert(pages.length === 1, `Retail bill should have exactly 1 copy, got ${pages.length}`);
+    assert(!env.mockDoc.getElementById('invoice-preview').innerHTML.includes('ORIGINAL FOR RECIPIENT'), 'Retail bill must not display GST copy labels');
+    ctx.printInvoice();
+    assert(openedPrintDocs[0].document.written.includes('<title>SVMH-202612-0002_Retail-Bill</title>'), 'Retail bill print title mismatch');
+  });
+
+  await runAsyncTest('Test 107: E-invoice GST bill prints single ORIGINAL FOR RECIPIENT copy preserving IRN', async () => {
+    const { env, ctx } = loadInvoicePreviewEnv();
+    await ctx.DB.initAsync();
+    const row = ctx.BillingCalculator.calcRow(2, 1000, 0, 18, true);
+    const tot = ctx.BillingCalculator.calcBillTotals([row], 0, true);
+    ctx.InvoicePreview.show({
+      id: 'EINV-1',
+      billNo: 'SVMH-202612-0003',
+      date: '2026-12-11',
+      customerName: 'Corporate Buyer Ltd',
+      billType: 'gst',
+      irn: 'a1b2c3d4e5f6einv7890',
+      items: [{ productName: 'Porcelain Tile Box', hsn: '6907', qty: 2, unit: 'Box', rate: 1000, discPct: 0, gstPct: 18, ...row }],
+      subtotal: tot.subtotal,
+      totalTaxable: tot.totalTaxable,
+      totalGst: tot.totalGst,
+      billDiscount: 0,
+      roundOff: tot.roundOff,
+      grandTotal: tot.grandTotal,
+    });
+
+    const pages = env.mockDoc.querySelectorAll('#invoice-preview .inv-copy-page');
+    assert(pages.length === 1, `E-invoice should produce 1 copy, got ${pages.length}`);
+    assert(pages[0].getAttribute('data-copy-label') === 'ORIGINAL FOR RECIPIENT', 'E-invoice copy label mismatch');
+    assert(pages[0].innerHTML.includes('a1b2c3d4e5f6einv7890'), 'E-invoice IRN missing');
+  });
+
+  await runAsyncTest('Test 108: main.css @media print resets flex/overflow/backdrop-filter on modal wrappers and protects QR SVG', async () => {
+    const root = path.resolve(__dirname, '..');
+    const css = fs.readFileSync(path.join(root, 'src/styles/main.css'), 'utf8');
+    const helpersJs = fs.readFileSync(path.join(root, 'src/utils/helpers.js'), 'utf8');
+
+    const printStart = css.indexOf('@media print {');
+    assert(printStart !== -1, 'Missing @media print block');
+    const printCss = css.slice(printStart);
+
+    assert(/#invoice-modal-overlay\s*\{[\s\S]*?display:\s*block\s*!important[\s\S]*?backdrop-filter:\s*none\s*!important[\s\S]*?overflow:\s*visible\s*!important/.test(printCss), 'main.css @media print missing overlay block/backdrop-filter/overflow reset');
+    assert(/\.invoice-modal-container\s*\{[\s\S]*?display:\s*block\s*!important[\s\S]*?overflow:\s*visible\s*!important/.test(printCss), 'main.css @media print missing container display:block & overflow:visible reset');
+    assert(/\.inv-copy-page\s*\+\s*\.inv-copy-page[\s\S]*?break-before:\s*page\s*!important/.test(printCss), 'main.css @media print missing adjacent copy break-before: page');
+    assert(/\.inv-qr-code\s*\{[\s\S]*?display:\s*block\s*!important[\s\S]*?width:\s*56px\s*!important[\s\S]*?height:\s*56px\s*!important[\s\S]*?overflow:\s*visible\s*!important/.test(printCss), 'main.css @media print missing QR box block/size/overflow protection');
+    assert(/\.inv-qr-code\s+svg\s*\{[\s\S]*?width:\s*48px\s*!important[\s\S]*?height:\s*48px\s*!important[\s\S]*?overflow:\s*visible\s*!important/.test(printCss), 'main.css @media print missing QR SVG explicit 48px dimensions');
+    assert(helpersJs.includes('display: block !important;') && helpersJs.includes('backdrop-filter: none !important;') && helpersJs.includes('break-before: page !important;'), 'helpers.js printInvoice missing unified modal/copy print fixes');
+  });
+
+  await runAsyncTest('Test 109: Dashboard Print action delegates to printInvoice() cleanly when available', async () => {
+    const { env, ctx, openedPrintDocs } = loadInvoicePreviewEnv();
+    await ctx.DB.initAsync();
+    const prod = ctx.DB.Products.all()[0];
+    ctx.DB.saveBill({
+      billNo: 'SVMH-202612-0801',
+      customerName: 'Dash Print Buyer',
+      billType: 'gst',
+      items: [{ productId: prod.id, productName: prod.name, qty: 1, rate: 500, discPct: 0, gstPct: 18 }],
+      totals: { subtotal: 500, totalTaxable: 500, totalGst: 90, grandTotal: 590 },
+    });
+
+    const origSetTimeout = ctx.setTimeout;
+    ctx.setTimeout = (fn) => { try { fn(); } catch {} return 1; };
+
+    const dashWrap = env.mockDoc.createElement('div');
+    env.mockDoc.body.appendChild(dashWrap);
+    ctx.DashboardPage.render(dashWrap);
+
+    const dashPageEl = env.mockDoc.querySelector('.dashboard-page');
+    const printBtn = env.mockDoc.querySelector('.btn-dash-print');
+    assert(printBtn, 'Dashboard print button missing');
+    dashPageEl.dispatchEvent({ type: 'click', target: printBtn });
+
+    ctx.setTimeout = origSetTimeout;
+    assert(openedPrintDocs.length === 1, 'Dashboard print button did not delegate to printInvoice() popup');
+    assert(openedPrintDocs[0].document.written.includes('SVMH-202612-0801_Tax-Invoice'), 'Dashboard print did not use GST invoice title');
+  });
+}
+
 runPhase32ATests()
   .then(() => runPhase32A1Tests())
   .then(() => runPhase32A2Tests())
@@ -4618,6 +4795,7 @@ runPhase32ATests()
   .then(() => runPhase32A51Tests())
   .then(() => runPhase32A6Tests())
   .then(() => runPhase32A7Tests())
+  .then(() => runGstPrintAlignmentTests())
   .then(() => {
   console.log('\n================================================================');
   console.log(`  AUTOMATED TEST RESULTS: ${passCount} PASSED, ${failCount} FAILED (TOTAL: ${passCount + failCount})`);

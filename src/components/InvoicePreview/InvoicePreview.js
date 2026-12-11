@@ -105,7 +105,7 @@ const InvoicePreview = (() => {
     return `
       <div class="inv-qr-block">
         <div class="inv-qr-code">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33" shape-rendering="crispEdges">
+          <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 33 33" shape-rendering="crispEdges" role="img" aria-label="Scan to find us on Google" style="display:block;width:48px;height:48px;margin:0 auto">
             <path fill="#ffffff" d="M0 0h33v33H0z"/>
             <path stroke="#000000" d="M2 2.5h7m2 0h1m2 0h2m1 0h6m1 0h7M2 3.5h1m5 0h1m5 0h1m2 0h2m1 0h1m3 0h1m5 0h1M2 4.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m2 0h2m2 0h1m1 0h3m1 0h1M2 5.5h1m1 0h3m1 0h1m1 0h1m2 0h3m1 0h2m3 0h1m1 0h1m1 0h3m1 0h1M2 6.5h1m1 0h3m1 0h1m1 0h1m1 0h3m1 0h3m2 0h2m1 0h1m1 0h3m1 0h1M2 7.5h1m5 0h1m1 0h2m3 0h1m1 0h1m1 0h2m1 0h1m1 0h1m5 0h1M2 8.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M10 9.5h1m3 0h1m1 0h1m4 0h2M2 10.5h1m1 0h5m2 0h1m1 0h1m3 0h2m2 0h1m2 0h5M10 11.5h1m1 0h4m3 0h1m1 0h1m1 0h4m3 0h1M3 12.5h3m1 0h2m1 0h2m3 0h3m2 0h1m1 0h1M2 13.5h1m2 0h3m1 0h3m2 0h2m4 0h1m1 0h1m3 0h2m1 0h1M4 14.5h1m3 0h1m1 0h2m2 0h1m1 0h1m6 0h1m1 0h1m1 0h2M2 15.5h1m7 0h1m1 0h1m1 0h1m2 0h2m2 0h6m3 0h1M2 16.5h2m2 0h1m1 0h4m1 0h1m3 0h4m3 0h5M2 17.5h2m2 0h1m2 0h1m2 0h1m3 0h2m2 0h1m1 0h3m1 0h1m2 0h1M7 18.5h2m1 0h2m1 0h2m2 0h1m1 0h1m1 0h1m5 0h2M2 19.5h2m3 0h1m3 0h1m2 0h3m1 0h1m2 0h6m1 0h1m1 0h1M2 20.5h1m4 0h3m5 0h4m1 0h1m1 0h1m3 0h1m1 0h1M2 21.5h1m1 0h1m1 0h1m3 0h1m1 0h1m2 0h1m1 0h2m2 0h2m1 0h1m4 0h1M2 22.5h1m2 0h7m4 0h1m5 0h5m1 0h3M10 23.5h2m5 0h2m3 0h1m3 0h5M2 24.5h7m8 0h1m1 0h4m1 0h1m1 0h3M2 25.5h1m5 0h1m1 0h1m1 0h1m1 0h1m1 0h1m3 0h3m3 0h1m2 0h2M2 26.5h1m1 0h3m1 0h1m1 0h1m3 0h1m2 0h1m1 0h1m2 0h5m1 0h1M2 27.5h1m1 0h3m1 0h1m1 0h1m1 0h2m2 0h3m2 0h2m4 0h4M2 28.5h1m1 0h3m1 0h1m1 0h4m3 0h1m3 0h9M2 29.5h1m5 0h1m2 0h1m2 0h2m4 0h1m1 0h1m1 0h2m1 0h1m1 0h1M2 30.5h7m1 0h2m2 0h2m5 0h1m2 0h1m1 0h3"/>
           </svg>
@@ -558,6 +558,9 @@ const InvoicePreview = (() => {
         </div>
 
         <!-- Printable Document Area -->
+        <div class="inv-print-hint print-hide">
+          <span>Print Tip: Use <strong>A4</strong> · <strong>Portrait</strong> · Scale <strong>Default (100%)</strong> and uncheck <strong>Headers and footers</strong> in Chrome Print for clean multi-copy invoices.</span>
+        </div>
         <div class="${docClass}" id="invoice-preview" data-bill-no="${_esc(bill.billNo || '')}" data-bill-type="${isGst ? 'gst' : 'normal'}" data-pdf-title="${_esc(pdfTitle)}" data-pdf-filename="${_esc(pdfFilename)}">
           ${copiesHtml}
         </div><!-- /printable-invoice -->

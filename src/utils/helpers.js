@@ -105,6 +105,10 @@ function printInvoice() {
     .map(el => el.outerHTML)
     .join('\n');
 
+    const baseHref = (typeof window !== 'undefined' && window.location && typeof window.location.href === 'string' && /^https?:/i.test(window.location.href))
+      ? new URL('.', window.location.href).href
+      : '';
+
     const printWindow = window.open('', '_blank');
     if (!printWindow) {
         printCurrentWindowWithTitle(pdfTitle);
@@ -115,49 +119,71 @@ function printInvoice() {
 <html>
 <head>
 <meta charset="UTF-8">
+${baseHref ? `<base href="${_escapeHtmlTitle(baseHref)}">` : ''}
 <title>${_escapeHtmlTitle(pdfTitle)}</title>
 ${styles}
 <style>
 @page {
     size: A4 portrait;
-    margin: 8mm 10mm;
+    margin: 10mm;
 }
 html, body {
+    display: block !important;
     margin: 0 !important;
     padding: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
     background: #ffffff !important;
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     color: #0f172a !important;
 }
-.no-print, .invoice-toolbar, .print-hide, .inv-copy-count-pill, button {
+.no-print, .invoice-toolbar, .inv-print-hint, .print-hide, .inv-copy-count-pill, button {
     display: none !important;
 }
 .invoice-modal-overlay, .invoice-modal-container {
+    display: block !important;
     position: static !important;
     background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     box-shadow: none !important;
     padding: 0 !important;
     margin: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
 }
-.invoice-document, .invoice-document.inv-doc-multi {
+#invoice-preview, .invoice-document, .invoice-document.inv-doc-multi {
+    display: block !important;
     padding: 0 !important;
     margin: 0 !important;
     width: 100% !important;
-    font-size: 9pt !important;
+    height: auto !important;
+    overflow: visible !important;
+    font-size: 8.5pt !important;
+    line-height: 1.35 !important;
     background: #ffffff !important;
 }
 .inv-copy-page, .invoice-document.inv-doc-multi .inv-copy-page {
+    display: block !important;
+    position: relative !important;
     padding: 0 !important;
     margin: 0 !important;
     border: none !important;
     box-shadow: none !important;
     border-radius: 0 !important;
     width: 100% !important;
+    box-sizing: border-box !important;
+    overflow: visible !important;
     background: #ffffff !important;
     page-break-after: always !important;
     break-after: page !important;
+}
+.inv-copy-page + .inv-copy-page, .invoice-document.inv-doc-multi .inv-copy-page + .inv-copy-page {
+    page-break-before: always !important;
+    break-before: page !important;
 }
 .inv-copy-page:last-child, .invoice-document.inv-doc-multi .inv-copy-page:last-child {
     page-break-after: auto !important;
@@ -167,34 +193,54 @@ html, body {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
 }
-.inv-divider {
-    margin: 10px 0 !important;
+.inv-header {
+    margin-bottom: 0 !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
 }
-.inv-meta-grid {
-    margin-bottom: 12px !important;
+.inv-gst-header .inv-logo-box {
+    width: 64px !important;
+    height: 52px !important;
+    min-width: 64px !important;
+    min-height: 52px !important;
+}
+.inv-gst-header .inv-shop-title h1 {
+    font-size: 13pt !important;
+    line-height: 1.2 !important;
+}
+.inv-divider, .inv-gst-divider {
+    margin: 7px 0 9px 0 !important;
+}
+.inv-meta-grid, .inv-gst-meta-grid {
+    display: flex !important;
+    justify-content: space-between !important;
+    gap: 14px !important;
+    margin-bottom: 9px !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
 }
 .inv-items-table {
     width: 100% !important;
     table-layout: fixed !important;
     border-collapse: collapse !important;
-    margin-bottom: 14px !important;
+    margin-bottom: 10px !important;
     page-break-inside: auto !important;
     break-inside: auto !important;
 }
 .inv-items-table th, .inv-items-table td {
     vertical-align: top !important;
-    padding: 5px 6px !important;
+    padding: 4px 6px !important;
     border: 1px solid #cbd5e1 !important;
 }
-.inv-col-seq   { width: 36px !important; }
+.inv-col-seq   { width: 34px !important; }
 .inv-col-desc  { width: auto !important; }
-.inv-col-qty   { width: 55px !important; }
-.inv-col-unit  { width: 55px !important; }
-.inv-col-rate  { width: 110px !important; }
-.inv-col-total { width: 120px !important; }
+.inv-col-qty   { width: 52px !important; }
+.inv-col-unit  { width: 52px !important; }
+.inv-col-rate  { width: 105px !important; }
+.inv-col-total { width: 115px !important; }
 .inv-gst-table {
     font-size: 7.8pt !important;
-    margin-bottom: 10px !important;
+    margin-bottom: 8px !important;
 }
 .inv-gst-table th {
     font-size: 6.8pt !important;
@@ -204,16 +250,16 @@ html, body {
 .inv-gst-table td {
     padding: 4px 4px !important;
 }
-.inv-gst-col-seq     { width: 26px !important; }
+.inv-gst-col-seq     { width: 24px !important; }
 .inv-gst-col-desc    { width: auto !important; }
-.inv-gst-col-hsn     { width: 52px !important; }
-.inv-gst-col-qty     { width: 36px !important; }
+.inv-gst-col-hsn     { width: 50px !important; }
+.inv-gst-col-qty     { width: 34px !important; }
 .inv-gst-col-unit    { width: 38px !important; }
-.inv-gst-col-rate    { width: 60px !important; }
-.inv-gst-col-taxable { width: 64px !important; }
-.inv-gst-col-gstpct  { width: 38px !important; }
-.inv-gst-col-taxamt  { width: 58px !important; }
-.inv-gst-col-total   { width: 70px !important; }
+.inv-gst-col-rate    { width: 58px !important; }
+.inv-gst-col-taxable { width: 62px !important; }
+.inv-gst-col-gstpct  { width: 36px !important; }
+.inv-gst-col-taxamt  { width: 56px !important; }
+.inv-gst-col-total   { width: 68px !important; }
 .inv-items-table thead {
     display: table-header-group !important;
 }
@@ -225,9 +271,23 @@ html, body {
     break-inside: avoid !important;
     height: auto !important;
 }
-.inv-bottom-section, .inv-summary-wrap, .inv-footer-sig {
+.inv-bottom-section, .inv-summary-wrap, .inv-footer-sig, .inv-qr-block, .inv-copy-page-foot {
     page-break-inside: avoid !important;
     break-inside: avoid !important;
+}
+.inv-summary-wrap, .inv-gst-summary-wrap {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: stretch !important;
+    gap: 12px !important;
+    margin-bottom: 8px !important;
+}
+.inv-words-box {
+    padding: 8px 10px !important;
+}
+.inv-totals-box {
+    width: 245px !important;
+    min-width: 245px !important;
 }
 .inv-cust-address, .inv-item-name, .inv-col-desc {
     word-break: break-word !important;
@@ -242,40 +302,54 @@ html, body {
     display: flex !important;
     justify-content: space-between !important;
     align-items: flex-end !important;
-    margin-top: 12px !important;
+    margin-top: 8px !important;
+    padding: 6px 2px 2px 2px !important;
 }
 .sig-space {
-    height: 28px !important;
+    height: 24px !important;
 }
 .inv-qr-block {
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: center !important;
-    justify-content: center !important;
+    display: block !important;
+    flex: 0 0 auto !important;
     text-align: center !important;
     margin: 0 12px !important;
 }
 .inv-qr-code {
+    display: block !important;
     width: 56px !important;
     height: 56px !important;
     background: #ffffff !important;
     padding: 3px !important;
+    margin: 0 auto !important;
     border: 1px solid #cbd5e1 !important;
     border-radius: 4px !important;
+    box-sizing: border-box !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
 }
 .inv-qr-code svg {
-    width: 100% !important;
-    height: 100% !important;
     display: block !important;
+    width: 48px !important;
+    height: 48px !important;
+    margin: 0 auto !important;
+    overflow: visible !important;
 }
 .inv-qr-label {
     font-size: 6.5pt !important;
     font-weight: 600 !important;
     color: #334155 !important;
-    margin-top: 2px !important;
+    margin-top: 3px !important;
     white-space: nowrap !important;
+}
+.inv-copy-page-foot {
+    display: flex !important;
+    justify-content: space-between !important;
+    margin-top: 6px !important;
+    padding-top: 4px !important;
+    border-top: 1px solid #cbd5e1 !important;
+    font-size: 7pt !important;
+    color: #475569 !important;
 }
 </style>
 </head>
@@ -287,11 +361,19 @@ ${clonedNode.outerHTML}
     printWindow.document.close();
     try { printWindow.document.title = pdfTitle; } catch {}
 
-    setTimeout(() => {
-        printWindow.focus();
-        printWindow.print();
-        printWindow.close();
-    }, 450);
+    let printed = false;
+    const triggerPrint = () => {
+        if (printed) return;
+        printed = true;
+        try { printWindow.focus(); } catch {}
+        try { printWindow.print(); } catch {}
+        try { printWindow.close(); } catch {}
+    };
+
+    if (typeof printWindow.addEventListener === 'function') {
+        printWindow.addEventListener('load', () => setTimeout(triggerPrint, 120), { once: true });
+    }
+    setTimeout(triggerPrint, 550);
 }
 
 function deleteBill(id) {

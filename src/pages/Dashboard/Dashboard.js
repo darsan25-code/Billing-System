@@ -689,7 +689,9 @@ const DashboardPage = (() => {
         if (typeof InvoicePreview !== 'undefined') {
           InvoicePreview.show(no);
           setTimeout(() => {
-            if (typeof printCurrentWindowWithTitle === 'function') {
+            if (typeof printInvoice === 'function') {
+              printInvoice();
+            } else if (typeof printCurrentWindowWithTitle === 'function') {
               const previewEl = document.getElementById('invoice-preview');
               const pdfTitle = previewEl?.getAttribute?.('data-pdf-title') || previewEl?.dataset?.pdfTitle;
               printCurrentWindowWithTitle(pdfTitle);

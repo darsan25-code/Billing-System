@@ -669,32 +669,38 @@ textarea:focus-visible {
 }
 
 /* Google QR Code Block */
+.inv-print-hint {
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.74rem;
+  padding: 6px 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
 .inv-qr-block {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  display: block;
   text-align: center;
   margin: 0 12px;
+  flex-shrink: 0;
 }
 
 .inv-qr-code {
-  width: 62px;
-  height: 62px;
+  width: 58px;
+  height: 58px;
   background: #ffffff;
   padding: 4px;
   border: 1px solid #e2e8f0;
   border-radius: 6px;
   box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
+  margin: 0 auto;
 }
 
 .inv-qr-code svg {
-  width: 100%;
-  height: 100%;
+  width: 48px;
+  height: 48px;
   display: block;
+  margin: 0 auto;
 }
 
 .inv-qr-label {
@@ -712,14 +718,17 @@ textarea:focus-visible {
 @media print {
   @page {
     size: A4 portrait;
-    margin: 8mm 10mm;
+    margin: 10mm;
   }
 
   html, body {
+    display: block !important;
     background: #ffffff !important;
     color: #000000 !important;
-    width: 100% !important;
+    width: auto !important;
     height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
     overflow: visible !important;
   }
 
@@ -729,6 +738,7 @@ textarea:focus-visible {
   }
 
   .print-hide,
+  .inv-print-hint,
   .invoice-toolbar,
   .sidebar,
   .navbar,
@@ -736,8 +746,13 @@ textarea:focus-visible {
   .billing-left,
   .billing-right,
   .app-shell,
+  .billing-toast,
+  .prod-modal-overlay,
   #dash-toast,
   #billing-toast,
+  #prod-toast,
+  #cust-toast,
+  #rpt-toast,
   button {
     display: none !important;
   }
@@ -752,12 +767,16 @@ textarea:focus-visible {
   }
 
   #invoice-modal-overlay {
+    display: block !important;
     position: static !important;
-    left: 0 !important;
-    top: 0 !important;
+    inset: auto !important;
+    left: auto !important;
+    top: auto !important;
     width: 100% !important;
     height: auto !important;
     background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     padding: 0 !important;
     margin: 0 !important;
     box-shadow: none !important;
@@ -765,36 +784,55 @@ textarea:focus-visible {
   }
 
   .invoice-modal-container {
+    display: block !important;
+    position: static !important;
     box-shadow: none !important;
     max-width: 100% !important;
     width: 100% !important;
+    height: auto !important;
     border-radius: 0 !important;
     border: none !important;
     padding: 0 !important;
     margin: 0 !important;
     background: transparent !important;
+    overflow: visible !important;
   }
 
+  #invoice-preview,
   .invoice-document,
   .invoice-document.inv-doc-multi {
+    display: block !important;
     padding: 0 !important;
     margin: 0 !important;
     width: 100% !important;
-    font-size: 9pt !important;
+    height: auto !important;
+    overflow: visible !important;
+    font-size: 8.5pt !important;
+    line-height: 1.35 !important;
     background: #ffffff !important;
   }
 
   .inv-copy-page,
   .invoice-document.inv-doc-multi .inv-copy-page {
+    display: block !important;
+    position: relative !important;
     padding: 0 !important;
     margin: 0 !important;
     border: none !important;
     box-shadow: none !important;
     border-radius: 0 !important;
     width: 100% !important;
+    box-sizing: border-box !important;
+    overflow: visible !important;
     background: #ffffff !important;
     page-break-after: always !important;
     break-after: page !important;
+  }
+
+  .inv-copy-page + .inv-copy-page,
+  .invoice-document.inv-doc-multi .inv-copy-page + .inv-copy-page {
+    page-break-before: always !important;
+    break-before: page !important;
   }
 
   .inv-copy-page:last-child,
@@ -812,14 +850,35 @@ textarea:focus-visible {
 
   .inv-header {
     margin-bottom: 0 !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 
-  .inv-divider {
-    margin: 10px 0 !important;
+  .inv-gst-header .inv-logo-box {
+    width: 64px !important;
+    height: 52px !important;
+    min-width: 64px !important;
+    min-height: 52px !important;
   }
 
-  .inv-meta-grid {
-    margin-bottom: 12px !important;
+  .inv-gst-header .inv-shop-title h1 {
+    font-size: 13pt !important;
+    line-height: 1.2 !important;
+  }
+
+  .inv-divider,
+  .inv-gst-divider {
+    margin: 7px 0 9px 0 !important;
+  }
+
+  .inv-meta-grid,
+  .inv-gst-meta-grid {
+    display: flex !important;
+    justify-content: space-between !important;
+    gap: 14px !important;
+    margin-bottom: 9px !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 
   /* Multi-page table pagination & row protection */
@@ -827,7 +886,7 @@ textarea:focus-visible {
     width: 100% !important;
     table-layout: fixed !important;
     border-collapse: collapse !important;
-    margin-bottom: 14px !important;
+    margin-bottom: 10px !important;
     page-break-inside: auto !important;
     break-inside: auto !important;
   }
@@ -835,20 +894,20 @@ textarea:focus-visible {
   .inv-items-table th,
   .inv-items-table td {
     vertical-align: top !important;
-    padding: 5px 6px !important;
+    padding: 4px 6px !important;
     border: 1px solid #cbd5e1 !important;
   }
 
-  .inv-col-seq   { width: 36px !important; }
+  .inv-col-seq   { width: 34px !important; }
   .inv-col-desc  { width: auto !important; }
-  .inv-col-qty   { width: 55px !important; }
-  .inv-col-unit  { width: 55px !important; }
-  .inv-col-rate  { width: 110px !important; }
-  .inv-col-total { width: 120px !important; }
+  .inv-col-qty   { width: 52px !important; }
+  .inv-col-unit  { width: 52px !important; }
+  .inv-col-rate  { width: 105px !important; }
+  .inv-col-total { width: 115px !important; }
 
   .inv-gst-table {
     font-size: 7.8pt !important;
-    margin-bottom: 10px !important;
+    margin-bottom: 8px !important;
   }
   .inv-gst-table th {
     font-size: 6.8pt !important;
@@ -857,16 +916,16 @@ textarea:focus-visible {
   .inv-gst-table td {
     padding: 4px 4px !important;
   }
-  .inv-gst-col-seq     { width: 26px !important; }
+  .inv-gst-col-seq     { width: 24px !important; }
   .inv-gst-col-desc    { width: auto !important; }
-  .inv-gst-col-hsn     { width: 52px !important; }
-  .inv-gst-col-qty     { width: 36px !important; }
+  .inv-gst-col-hsn     { width: 50px !important; }
+  .inv-gst-col-qty     { width: 34px !important; }
   .inv-gst-col-unit    { width: 38px !important; }
-  .inv-gst-col-rate    { width: 60px !important; }
-  .inv-gst-col-taxable { width: 64px !important; }
-  .inv-gst-col-gstpct  { width: 38px !important; }
-  .inv-gst-col-taxamt  { width: 58px !important; }
-  .inv-gst-col-total   { width: 70px !important; }
+  .inv-gst-col-rate    { width: 58px !important; }
+  .inv-gst-col-taxable { width: 62px !important; }
+  .inv-gst-col-gstpct  { width: 36px !important; }
+  .inv-gst-col-taxamt  { width: 56px !important; }
+  .inv-gst-col-total   { width: 68px !important; }
 
   .inv-items-table th {
     background: #f1f5f9 !important;
@@ -903,46 +962,86 @@ textarea:focus-visible {
 
   .inv-bottom-section,
   .inv-summary-wrap,
-  .inv-footer-sig {
+  .inv-footer-sig,
+  .inv-qr-block,
+  .inv-copy-page-foot {
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
 
+  .inv-summary-wrap,
+  .inv-gst-summary-wrap {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: stretch !important;
+    gap: 12px !important;
+    margin-bottom: 8px !important;
+  }
+
+  .inv-words-box {
+    padding: 8px 10px !important;
+  }
+
+  .inv-totals-box {
+    width: 245px !important;
+    min-width: 245px !important;
+  }
+
   .inv-footer-sig {
-    margin-top: 12px !important;
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-end !important;
+    margin-top: 8px !important;
+    padding: 6px 2px 2px 2px !important;
   }
 
   .sig-space {
-    height: 28px !important;
+    height: 24px !important;
   }
 
   .inv-qr-block {
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: center !important;
-    justify-content: center !important;
+    display: block !important;
+    flex: 0 0 auto !important;
+    margin: 0 12px !important;
     text-align: center !important;
   }
 
   .inv-qr-code {
+    display: block !important;
     width: 56px !important;
     height: 56px !important;
     background: #ffffff !important;
     padding: 3px !important;
+    margin: 0 auto !important;
     border: 1px solid #cbd5e1 !important;
     border-radius: 4px !important;
+    box-sizing: border-box !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
   .inv-qr-code svg {
-    width: 100% !important;
-    height: 100% !important;
+    display: block !important;
+    width: 48px !important;
+    height: 48px !important;
+    margin: 0 auto !important;
+    overflow: visible !important;
   }
 
   .inv-qr-label {
     font-size: 6.5pt !important;
     color: #334155 !important;
-    margin-top: 2px !important;
+    margin-top: 3px !important;
+  }
+
+  .inv-copy-page-foot {
+    display: flex !important;
+    justify-content: space-between !important;
+    margin-top: 6px !important;
+    padding-top: 4px !important;
+    border-top: 1px solid #cbd5e1 !important;
+    font-size: 7pt !important;
+    color: #475569 !important;
   }
 }
