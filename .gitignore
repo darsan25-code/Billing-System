@@ -14,3 +14,12 @@ temp/
 # Local backups and generated archives
 /repaired-billing-system.zip
 /source-backup-2026-10-16.zip
+
+# Development & environment secrets (never commit)
+.env
+.env.local
+.env.dev
+.env.*.local
+supabase/.temp/
+
+supabase/.branches/

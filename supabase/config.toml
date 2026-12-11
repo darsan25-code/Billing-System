@@ -1,0 +1,31 @@
+# Development-only Supabase Local Stack Configuration
+# Sree Vel Murugan Hardware and Tiles – Billing System 2.0
+# DO NOT use these local/dev settings for production.
+
+project_id = "svmh-billing-dev"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage"]
+extra_search_path = ["public"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 15
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "http://localhost:5500"
+additional_redirect_urls = ["http://127.0.0.1:5500"]
+jwt_expiry = 3600
+enable_signup = false
+
+[storage]
+enabled = true
+file_size_limit = "10MiB"
