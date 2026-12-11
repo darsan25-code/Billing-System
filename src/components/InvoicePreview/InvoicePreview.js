@@ -158,6 +158,105 @@ const InvoicePreview = (() => {
     };
   }
 
+  function _estimateGstRowMm(r) {
+    const nameLen = String(r.name || '').length;
+    const descLines = Math.max(1, Math.ceil(nameLen / 30));
+    const hasSubLine = Number(r.discPct || 0) > 0 ? 1 : 0;
+    return 4.2 + descLines * 3.6 + hasSubLine * 3.2;
+  }
+
+  /**
+   * Paginate resolved GST rows into explicit A4 physical sheets.
+   * Ensures every page stays within A4 printable bounds, keeps total summary + QR
+   * attached to trailing rows (never orphaned alone), and gives continuation sheets
+   * accurate Page X of Y numbering across all 3 GST copies.
+   */
+  function paginateGstRows(resolvedRows, bill = {}) {
+    const rows = Array.isArray(resolvedRows) ? resolvedRows : [];
+    const custAddr = String(bill.customerAddress || bill.address || '');
+    const extraAddrLines = custAddr ? Math.max(0, Math.ceil(custAddr.length / 48) - 1) : 0;
+    const words = _numToWords(bill.grandTotal || 0);
+    const extraWordsLines = Math.max(0, Math.ceil(words.length / 44) - 1);
+    const totalItemDiscount = Number(bill.totalItemDiscount || 0);
+    const billDiscount = Number(bill.billDiscount || 0);
+    const roundOff = Number(bill.roundOff || 0);
+
+    const PAGE_PRINT_HEIGHT_MM = 258; // 297mm A4 - 20mm margins - 19mm printer safety cushion
+    const headerAndMetaMm = 52 + extraAddrLines * 4;
+    const theadMm = 9;
+    const footerMetaMm = 8;
+    const bottomSectionMm = 74
+      + (totalItemDiscount > 0 ? 9 : 0)
+      + (billDiscount > 0 ? 5 : 0)
+      + (roundOff !== 0 ? 5 : 0)
+      + extraWordsLines * 4;
+
+    const continuationRowBudgetMm = Math.max(70, PAGE_PRINT_HEIGHT_MM - headerAndMetaMm - theadMm - footerMetaMm);
+    const finalPageRowBudgetMm = Math.max(35, continuationRowBudgetMm - bottomSectionMm);
+
+    if (rows.length === 0) {
+      return [{ pageNumber: 1, totalPages: 1, startSeq: 1, rows: [], isFirstPage: true, isLastPage: true }];
+    }
+
+    const totalRowsMm = rows.reduce((sum, r) => sum + _estimateGstRowMm(r), 0);
+    if (totalRowsMm <= finalPageRowBudgetMm) {
+      return [{ pageNumber: 1, totalPages: 1, startSeq: 1, rows: rows.slice(), isFirstPage: true, isLastPage: true }];
+    }
+
+    const chunks = [];
+    let currentChunk = [];
+    let currentMm = 0;
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const rMm = _estimateGstRowMm(r);
+      if (currentChunk.length > 0 && currentMm + rMm > continuationRowBudgetMm) {
+        chunks.push({ rows: currentChunk, mm: currentMm });
+        currentChunk = [r];
+        currentMm = rMm;
+      } else {
+        currentChunk.push(r);
+        currentMm += rMm;
+      }
+    }
+    if (currentChunk.length > 0) {
+      chunks.push({ rows: currentChunk, mm: currentMm });
+    }
+
+    // Ensure final sheet has room for bottom tax summary + words + QR + signatures
+    const last = chunks[chunks.length - 1];
+    if (last.mm > finalPageRowBudgetMm) {
+      const carryRows = [];
+      let carryMm = 0;
+      while (last.rows.length > 1 && carryRows.length < 3) {
+        const candidate = last.rows[last.rows.length - 1];
+        const candMm = _estimateGstRowMm(candidate);
+        if (carryMm + candMm > finalPageRowBudgetMm && carryRows.length >= 1) break;
+        carryRows.unshift(last.rows.pop());
+        carryMm += candMm;
+        last.mm -= candMm;
+      }
+      if (carryRows.length > 0) {
+        chunks.push({ rows: carryRows, mm: carryMm });
+      }
+    }
+
+    const totalPages = chunks.length;
+    let seqCursor = 1;
+    return chunks.map((ch, idx) => {
+      const pageObj = {
+        pageNumber: idx + 1,
+        totalPages,
+        startSeq: seqCursor,
+        rows: ch.rows,
+        isFirstPage: idx === 0,
+        isLastPage: idx === totalPages - 1,
+      };
+      seqCursor += ch.rows.length;
+      return pageObj;
+    });
+  }
+
   function _renderGstCopy(bill, items, copyLabel, setObj, copyIndex, totalCopies) {
     const words = _numToWords(bill.grandTotal);
     const logoUrl = setObj.logoUrl || '';
@@ -181,8 +280,11 @@ const InvoicePreview = (() => {
     const totalGst = Number(bill.totalGst || 0);
     const isIgst = bill.isIgst === true;
 
-    return `
-      <div class="inv-copy-page inv-copy-page--gst" data-copy-index="${copyIndex + 1}" data-copy-total="${totalCopies}" data-copy-label="${_esc(copyLabel || '')}">
+    const paginatedPages = paginateGstRows(resolvedRows, bill);
+
+    const renderPageHeader = (pg) => {
+      const badgeClass = pg.isFirstPage ? 'inv-copy-designation' : 'inv-copy-cont-badge';
+      return `
         <!-- Shop Header + Top-Right Copy Designation -->
         <div class="inv-header inv-gst-header">
           <div class="inv-shop-brand">
@@ -197,7 +299,7 @@ const InvoicePreview = (() => {
             </div>
           </div>
           <div class="inv-header-right">
-            ${copyLabel ? `<div class="inv-copy-designation">${_esc(copyLabel)}</div>` : ''}
+            ${copyLabel ? `<div class="${badgeClass}">${_esc(copyLabel)}</div>` : ''}
             <div class="inv-type-badge">TAX INVOICE</div>
           </div>
         </div>
@@ -220,46 +322,13 @@ const InvoicePreview = (() => {
               <tr><td>Payment Mode:</td><td><strong style="color:#0f172a">${_esc(bill.paymentMode || 'Cash')}</strong></td></tr>
               ${bill.reference ? `<tr><td>Reference:</td><td><strong>${_esc(bill.reference)}</strong></td></tr>` : ''}
               ${bill.irn ? `<tr><td>IRN:</td><td class="txt-mono">${_esc(bill.irn)}</td></tr>` : ''}
+              <tr><td>Page:</td><td><strong>${pg.pageNumber} of ${pg.totalPages}</strong></td></tr>
             </table>
           </div>
-        </div>
+        </div>`;
+    };
 
-        <!-- Swipe-inspired 10-column GST Line Items Table -->
-        <table class="inv-items-table inv-gst-table">
-          <thead>
-            <tr>
-              <th class="inv-gst-col-seq txt-center">S.No.</th>
-              <th class="inv-gst-col-desc">Item Description</th>
-              <th class="inv-gst-col-hsn txt-center">HSN</th>
-              <th class="inv-gst-col-qty txt-center">Qty</th>
-              <th class="inv-gst-col-unit txt-center">Unit</th>
-              <th class="inv-gst-col-rate txt-right inv-num-cell">Rate (₹)</th>
-              <th class="inv-gst-col-taxable txt-right inv-num-cell">Taxable (₹)</th>
-              <th class="inv-gst-col-gstpct txt-center inv-num-cell">GST %</th>
-              <th class="inv-gst-col-taxamt txt-right inv-num-cell">Tax Amt (₹)</th>
-              <th class="inv-gst-col-total txt-right inv-num-cell">Line Total (₹)</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${resolvedRows.map((r, idx) => `
-              <tr>
-                <td class="txt-center inv-num-cell inv-gst-col-seq">${idx + 1}</td>
-                <td class="inv-gst-col-desc">
-                  <div class="inv-item-name">${_esc(r.name)}</div>
-                  ${r.discPct > 0 ? `<div class="inv-item-sub">Disc: ${r.discPct}%</div>` : ''}
-                </td>
-                <td class="txt-center inv-num-cell inv-gst-col-hsn">${_esc(r.hsn)}</td>
-                <td class="txt-center font-bold inv-num-cell inv-gst-col-qty">${r.qty}</td>
-                <td class="txt-center inv-num-cell inv-gst-col-unit">${_esc(r.unit)}</td>
-                <td class="txt-right inv-num-cell inv-gst-col-rate">${fmtNum(r.rate)}</td>
-                <td class="txt-right inv-num-cell inv-gst-col-taxable">${fmtNum(r.taxableAmount)}</td>
-                <td class="txt-center inv-num-cell inv-gst-col-gstpct">${r.gstPct}%</td>
-                <td class="txt-right inv-num-cell inv-gst-col-taxamt">${fmtNum(r.gstAmount)}</td>
-                <td class="txt-right font-bold inv-num-cell inv-gst-col-total">${fmtNum(r.rowTotal)}</td>
-              </tr>`).join('')}
-          </tbody>
-        </table>
-
+    const renderBottomSection = () => `
         <!-- Bottom Section: Summary & Signatures -->
         <div class="inv-bottom-section">
           <div class="inv-summary-wrap inv-gst-summary-wrap">
@@ -334,11 +403,62 @@ const InvoicePreview = (() => {
               <span>Authorized Signatory</span>
             </div>
           </div>
-          <div class="inv-copy-page-foot print-only-meta">
-            <span>Invoice: ${_esc(bill.billNo)}</span>
-            ${copyLabel ? `<span>Copy ${copyIndex + 1} of ${totalCopies} — ${_esc(copyLabel)}</span>` : ''}
-          </div>
+        </div>`;
+
+    const sheetsHtml = paginatedPages.map((pg) => `
+      <div class="inv-a4-sheet" data-copy-index="${copyIndex + 1}" data-page-number="${pg.pageNumber}" data-page-total="${pg.totalPages}">
+        ${renderPageHeader(pg)}
+
+        <!-- Swipe-inspired 10-column GST Line Items Table -->
+        <table class="inv-items-table inv-gst-table">
+          <thead>
+            <tr>
+              <th class="inv-gst-col-seq txt-center">S.No.</th>
+              <th class="inv-gst-col-desc">Item Description</th>
+              <th class="inv-gst-col-hsn txt-center">HSN</th>
+              <th class="inv-gst-col-qty txt-center">Qty</th>
+              <th class="inv-gst-col-unit txt-center">Unit</th>
+              <th class="inv-gst-col-rate txt-right inv-num-cell">Rate (₹)</th>
+              <th class="inv-gst-col-taxable txt-right inv-num-cell">Taxable (₹)</th>
+              <th class="inv-gst-col-gstpct txt-center inv-num-cell">GST %</th>
+              <th class="inv-gst-col-taxamt txt-right inv-num-cell">Tax Amt (₹)</th>
+              <th class="inv-gst-col-total txt-right inv-num-cell">Line Total (₹)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${pg.rows.map((r, idx) => `
+              <tr>
+                <td class="txt-center inv-num-cell inv-gst-col-seq">${pg.startSeq + idx}</td>
+                <td class="inv-gst-col-desc">
+                  <div class="inv-item-name">${_esc(r.name)}</div>
+                  ${r.discPct > 0 ? `<div class="inv-item-sub">Disc: ${r.discPct}%</div>` : ''}
+                </td>
+                <td class="txt-center inv-num-cell inv-gst-col-hsn">${_esc(r.hsn)}</td>
+                <td class="txt-center font-bold inv-num-cell inv-gst-col-qty">${r.qty}</td>
+                <td class="txt-center inv-num-cell inv-gst-col-unit">${_esc(r.unit)}</td>
+                <td class="txt-right inv-num-cell inv-gst-col-rate">${fmtNum(r.rate)}</td>
+                <td class="txt-right inv-num-cell inv-gst-col-taxable">${fmtNum(r.taxableAmount)}</td>
+                <td class="txt-center inv-num-cell inv-gst-col-gstpct">${r.gstPct}%</td>
+                <td class="txt-right inv-num-cell inv-gst-col-taxamt">${fmtNum(r.gstAmount)}</td>
+                <td class="txt-right font-bold inv-num-cell inv-gst-col-total">${fmtNum(r.rowTotal)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+
+        ${pg.isLastPage ? renderBottomSection() : `
+        <div class="inv-continuation-note">
+          Continued on Page ${pg.pageNumber + 1} of ${pg.totalPages} — ${_esc(bill.billNo)}
+        </div>`}
+
+        <div class="inv-copy-page-foot print-only-meta">
+          <span>Invoice: ${_esc(bill.billNo)}</span>
+          <span>${copyLabel ? `Copy ${copyIndex + 1} of ${totalCopies} — ${_esc(copyLabel)} · ` : ''}Page ${pg.pageNumber} of ${pg.totalPages}</span>
         </div>
+      </div>`).join('');
+
+    return `
+      <div class="inv-copy-page inv-copy-page--gst" data-copy-index="${copyIndex + 1}" data-copy-total="${totalCopies}" data-copy-label="${_esc(copyLabel || '')}" data-page-count="${paginatedPages.length}">
+        ${sheetsHtml}
       </div>`;
   }
 
@@ -636,6 +756,7 @@ const InvoicePreview = (() => {
     show,
     mount,
     getCopyDesignations,
+    paginateGstRows,
     sanitizeFilenamePart,
     getSuggestedPdfTitle,
     getPdfFilename,

@@ -273,13 +273,22 @@ textarea:focus-visible {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 20px;
+  gap: 14px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .inv-shop-brand {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.inv-shop-title {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .inv-logo-box {
@@ -352,10 +361,12 @@ textarea:focus-visible {
   align-items: flex-end;
   gap: 5px;
   text-align: right;
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  max-width: 42%;
 }
 
-.inv-copy-designation {
+.inv-copy-designation,
+.inv-copy-cont-badge {
   font-size: 0.7rem;
   font-weight: 800;
   color: #0f172a;
@@ -374,15 +385,50 @@ textarea:focus-visible {
 }
 
 .invoice-document.inv-doc-multi .inv-copy-page {
+  background: transparent;
+  padding: 0;
+  margin: 0 0 18px 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.inv-a4-sheet {
   background: #ffffff;
-  padding: 24px 28px;
-  margin-bottom: 18px;
+  max-width: 794px;
+  margin: 0 auto 18px auto;
+  padding: 22px 24px;
   border-radius: 6px;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.inv-a4-sheet:last-child {
+  margin-bottom: 0;
+}
+
+.invoice-document.inv-doc-multi .inv-copy-page--retail {
+  background: #ffffff;
+  max-width: 794px;
+  margin: 0 auto;
+  padding: 24px 28px;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+  box-sizing: border-box;
 }
 
 .invoice-document.inv-doc-multi .inv-copy-page:last-child {
   margin-bottom: 0;
+}
+
+.inv-continuation-note {
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-style: italic;
+  color: #64748b;
+  text-align: right;
+  padding: 6px 2px 2px 2px;
+  border-top: 1px dashed #cbd5e1;
 }
 
 .inv-gst-header .inv-logo-box {
@@ -426,16 +472,21 @@ textarea:focus-visible {
   margin-top: 1px;
 }
 
-.inv-gst-col-seq     { width: 32px; text-align: center; }
-.inv-gst-col-desc    { width: auto; word-break: break-word; overflow-wrap: anywhere; vertical-align: top; }
-.inv-gst-col-hsn     { width: 58px; text-align: center; }
-.inv-gst-col-qty     { width: 42px; text-align: center; }
-.inv-gst-col-unit    { width: 44px; text-align: center; }
-.inv-gst-col-rate    { width: 68px; text-align: right; white-space: nowrap !important; }
-.inv-gst-col-taxable { width: 74px; text-align: right; white-space: nowrap !important; }
-.inv-gst-col-gstpct  { width: 46px; text-align: center; white-space: nowrap !important; }
-.inv-gst-col-taxamt  { width: 68px; text-align: right; white-space: nowrap !important; }
-.inv-gst-col-total   { width: 80px; text-align: right; white-space: nowrap !important; }
+.inv-gst-col-seq     { width: 4%; text-align: center; }
+.inv-gst-col-desc    { width: 26%; word-break: break-word; overflow-wrap: anywhere; vertical-align: top; }
+.inv-gst-col-hsn     { width: 8%; text-align: center; }
+.inv-gst-col-qty     { width: 5.5%; text-align: center; }
+.inv-gst-col-unit    { width: 6.5%; text-align: center; }
+.inv-gst-col-rate    { width: 9.5%; text-align: right; font-variant-numeric: tabular-nums; }
+.inv-gst-col-taxable { width: 10.5%; text-align: right; font-variant-numeric: tabular-nums; }
+.inv-gst-col-gstpct  { width: 6%; text-align: center; font-variant-numeric: tabular-nums; }
+.inv-gst-col-taxamt  { width: 10.5%; text-align: right; font-variant-numeric: tabular-nums; }
+.inv-gst-col-total   { width: 13.5%; text-align: right; font-variant-numeric: tabular-nums; }
+
+.inv-gst-table th {
+  white-space: normal;
+  line-height: 1.15;
+}
 
 .inv-gst-summary-wrap {
   margin-bottom: 10px;
@@ -461,7 +512,21 @@ textarea:focus-visible {
 .inv-meta-grid {
   display: flex;
   justify-content: space-between;
-  margin-bottom: 20px;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 14px;
+}
+
+.inv-meta-block {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.inv-meta-right {
+  flex: 0 0 auto;
+  min-width: 175px;
 }
 
 .inv-meta-label {
@@ -577,11 +642,13 @@ textarea:focus-visible {
 }
 
 .inv-words-box {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   padding: 12px;
+  box-sizing: border-box;
 }
 
 .words-label {
@@ -649,6 +716,9 @@ textarea:focus-visible {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
   margin-top: 16px;
   padding-top: 8px;
   page-break-inside: avoid;
@@ -656,6 +726,8 @@ textarea:focus-visible {
 }
 
 .sig-block {
+  flex: 1 1 0%;
+  min-width: 0;
   font-size: 0.78rem;
   color: #475569;
 }
@@ -822,6 +894,7 @@ textarea:focus-visible {
     box-shadow: none !important;
     border-radius: 0 !important;
     width: 100% !important;
+    max-width: 100% !important;
     box-sizing: border-box !important;
     overflow: visible !important;
     background: #ffffff !important;
@@ -841,17 +914,67 @@ textarea:focus-visible {
     break-after: auto !important;
   }
 
+  .inv-a4-sheet {
+    display: block !important;
+    position: relative !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+
+  .inv-a4-sheet + .inv-a4-sheet {
+    page-break-before: always !important;
+    break-before: page !important;
+  }
+
+  .inv-a4-sheet:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
   .inv-type-badge,
   .inv-copy-designation,
+  .inv-copy-cont-badge,
   .grand-total-row td {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
   .inv-header {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-start !important;
+    gap: 10px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
     margin-bottom: 0 !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
+  }
+
+  .inv-shop-brand {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    gap: 10px !important;
+  }
+
+  .inv-shop-title {
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+
+  .inv-header-right {
+    flex: 0 0 auto !important;
+    max-width: 40% !important;
   }
 
   .inv-gst-header .inv-logo-box {
@@ -862,7 +985,7 @@ textarea:focus-visible {
   }
 
   .inv-gst-header .inv-shop-title h1 {
-    font-size: 13pt !important;
+    font-size: 12.5pt !important;
     line-height: 1.2 !important;
   }
 
@@ -875,17 +998,32 @@ textarea:focus-visible {
   .inv-gst-meta-grid {
     display: flex !important;
     justify-content: space-between !important;
-    gap: 14px !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
     margin-bottom: 9px !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
 
+  .inv-meta-block {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+
+  .inv-meta-right {
+    flex: 0 0 auto !important;
+    min-width: 165px !important;
+  }
+
   /* Multi-page table pagination & row protection */
   .inv-items-table {
     width: 100% !important;
+    max-width: 100% !important;
     table-layout: fixed !important;
     border-collapse: collapse !important;
+    box-sizing: border-box !important;
     margin-bottom: 10px !important;
     page-break-inside: auto !important;
     break-inside: auto !important;
@@ -894,38 +1032,44 @@ textarea:focus-visible {
   .inv-items-table th,
   .inv-items-table td {
     vertical-align: top !important;
-    padding: 4px 6px !important;
+    padding: 4px 5px !important;
     border: 1px solid #cbd5e1 !important;
+    box-sizing: border-box !important;
   }
 
-  .inv-col-seq   { width: 34px !important; }
-  .inv-col-desc  { width: auto !important; }
-  .inv-col-qty   { width: 52px !important; }
-  .inv-col-unit  { width: 52px !important; }
-  .inv-col-rate  { width: 105px !important; }
-  .inv-col-total { width: 115px !important; }
+  .inv-col-seq   { width: 6% !important; }
+  .inv-col-desc  { width: 46% !important; }
+  .inv-col-qty   { width: 9% !important; }
+  .inv-col-unit  { width: 10% !important; }
+  .inv-col-rate  { width: 14% !important; }
+  .inv-col-total { width: 15% !important; }
 
   .inv-gst-table {
-    font-size: 7.8pt !important;
+    font-size: 7.5pt !important;
     margin-bottom: 8px !important;
+    width: 100% !important;
+    table-layout: fixed !important;
   }
   .inv-gst-table th {
-    font-size: 6.8pt !important;
-    padding: 4px 4px !important;
+    font-size: 6.6pt !important;
+    padding: 3.5pt 3pt !important;
+    white-space: normal !important;
+    line-height: 1.15 !important;
   }
   .inv-gst-table td {
-    padding: 4px 4px !important;
+    padding: 3.5pt 3pt !important;
+    font-variant-numeric: tabular-nums !important;
   }
-  .inv-gst-col-seq     { width: 24px !important; }
-  .inv-gst-col-desc    { width: auto !important; }
-  .inv-gst-col-hsn     { width: 50px !important; }
-  .inv-gst-col-qty     { width: 34px !important; }
-  .inv-gst-col-unit    { width: 38px !important; }
-  .inv-gst-col-rate    { width: 58px !important; }
-  .inv-gst-col-taxable { width: 62px !important; }
-  .inv-gst-col-gstpct  { width: 36px !important; }
-  .inv-gst-col-taxamt  { width: 56px !important; }
-  .inv-gst-col-total   { width: 68px !important; }
+  .inv-gst-col-seq     { width: 4% !important; }
+  .inv-gst-col-desc    { width: 26% !important; }
+  .inv-gst-col-hsn     { width: 8% !important; }
+  .inv-gst-col-qty     { width: 5.5% !important; }
+  .inv-gst-col-unit    { width: 6.5% !important; }
+  .inv-gst-col-rate    { width: 9.5% !important; }
+  .inv-gst-col-taxable { width: 10.5% !important; }
+  .inv-gst-col-gstpct  { width: 6% !important; }
+  .inv-gst-col-taxamt  { width: 10.5% !important; }
+  .inv-gst-col-total   { width: 13.5% !important; }
 
   .inv-items-table th {
     background: #f1f5f9 !important;
@@ -979,20 +1123,43 @@ textarea:focus-visible {
   }
 
   .inv-words-box {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
     padding: 8px 10px !important;
   }
 
   .inv-totals-box {
-    width: 245px !important;
-    min-width: 245px !important;
+    flex: 0 0 240px !important;
+    width: 240px !important;
+    min-width: 220px !important;
+    max-width: 42% !important;
+    box-sizing: border-box !important;
   }
 
   .inv-footer-sig {
     display: flex !important;
     justify-content: space-between !important;
     align-items: flex-end !important;
+    gap: 10px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
     margin-top: 8px !important;
     padding: 6px 2px 2px 2px !important;
+  }
+
+  .sig-block {
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+  }
+
+  .inv-continuation-note {
+    font-size: 7.5pt !important;
+    font-weight: 600 !important;
+    font-style: italic !important;
+    color: #475569 !important;
+    text-align: right !important;
+    padding: 4px 2px 2px 2px !important;
+    border-top: 1px dashed #cbd5e1 !important;
   }
 
   .sig-space {

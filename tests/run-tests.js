@@ -4786,6 +4786,183 @@ async function runGstPrintAlignmentTests() {
   });
 }
 
+async function runPhase32A8Tests() {
+  console.log('\n--- Running Phase 3.2A.8 Dynamic Multi-Page GST Print Design Tests ---');
+
+  await runAsyncTest('Test 110: 20-product GST invoice paginates identically across 3 copies with repeated headers & no isolated totals page', async () => {
+    const { env, ctx } = loadInvoicePreviewEnv();
+    await ctx.DB.initAsync();
+    const items = Array.from({ length: 20 }, (_, i) => {
+      const gstPct = [5, 12, 18, 28, 0][i % 5];
+      const r = ctx.BillingCalculator.calcRow(i + 1, 220 + i * 10, 0, gstPct, true);
+      return {
+        productName: `Finolex Heavy Schedule Pipe Size ${(i % 4) + 1} Inch Item #${i + 1}`,
+        hsn: `3917${20 + i}`,
+        qty: i + 1,
+        unit: 'Metre',
+        rate: 220 + i * 10,
+        discPct: 0,
+        gstPct,
+        ...r,
+      };
+    });
+    const tot = ctx.BillingCalculator.calcBillTotals(items, 0, true);
+    ctx.InvoicePreview.show({
+      id: 'GST-20P',
+      billNo: 'SVMH-202612-0920',
+      date: '2026-12-11',
+      customerName: 'Multi Page Contractors',
+      billType: 'gst',
+      items,
+      subtotal: tot.subtotal,
+      totalTaxable: tot.totalTaxable,
+      totalGst: tot.totalGst,
+      billDiscount: 0,
+      roundOff: tot.roundOff,
+      grandTotal: tot.grandTotal,
+    });
+
+    const copies = env.mockDoc.querySelectorAll('#invoice-preview .inv-copy-page--gst');
+    assert(copies.length === 3, `Expected 3 GST copies, got ${copies.length}`);
+    const pageCounts = copies.map(c => c.querySelectorAll('.inv-a4-sheet').length);
+    assert(pageCounts[0] >= 2 && pageCounts[0] === pageCounts[1] && pageCounts[1] === pageCounts[2], `Expected >=2 matching pages per copy, got ${pageCounts.join(',')}`);
+
+    const copyLabels = ['ORIGINAL FOR RECIPIENT', 'DUPLICATE FOR TRANSPORTER', 'TRIPLICATE FOR SUPPLIER'];
+    copies.forEach((copyEl, cIdx) => {
+      const sheets = copyEl.querySelectorAll('.inv-a4-sheet');
+      const totalSheets = sheets.length;
+      let totalRowsRendered = 0;
+      sheets.forEach((sheet, sIdx) => {
+        const html = sheet.innerHTML;
+        assert(html.includes(copyLabels[cIdx]), `Copy ${cIdx + 1} sheet ${sIdx + 1} missing copy designation`);
+        assert(html.includes(`Page ${sIdx + 1} of ${totalSheets}`) && html.includes(`<strong>${sIdx + 1} of ${totalSheets}</strong>`), `Copy ${cIdx + 1} sheet ${sIdx + 1} missing accurate Page X of Y numbering`);
+        assert(html.includes('SVMH-202612-0920') && html.includes('MULTI PAGE CONTRACTORS'), `Copy ${cIdx + 1} sheet ${sIdx + 1} missing invoice/customer identity`);
+        assert(html.includes('<th>') || html.includes('inv-gst-col-total'), `Copy ${cIdx + 1} sheet ${sIdx + 1} missing table headings`);
+        const rowsInSheet = sheet.querySelectorAll('tbody tr').length;
+        assert(rowsInSheet >= 1, `Copy ${cIdx + 1} sheet ${sIdx + 1} left isolated without any item rows`);
+        totalRowsRendered += rowsInSheet;
+        if (sIdx < totalSheets - 1) {
+          assert(html.includes('inv-continuation-note') && !sheet.querySelector('.inv-bottom-section'), `Non-final sheet ${sIdx + 1} should have continuation note and not final summary`);
+        } else {
+          assert(sheet.querySelector('.inv-bottom-section') && html.includes('Scan to find us on Google'), `Final sheet ${sIdx + 1} missing summary/QR`);
+        }
+      });
+      assert(totalRowsRendered === 20, `Copy ${cIdx + 1} rendered ${totalRowsRendered} rows instead of 20`);
+    });
+  });
+
+  await runAsyncTest('Test 111: 50-product GST invoice with long wrapping names splits across pages cleanly & includes inv-a4-sheet print breaks', async () => {
+    const { env, ctx, openedPrintDocs, root } = loadInvoicePreviewEnv();
+    await ctx.DB.initAsync();
+    const items = Array.from({ length: 50 }, (_, i) => {
+      const gstPct = [0, 5, 12, 18, 28][i % 5];
+      const r = ctx.BillingCalculator.calcRow(2, 150 + i * 5, 5, gstPct, true);
+      return {
+        productName: `Kajaria Eternity Glazed Vitrified Tile Extra Long Description Variant #${i + 1} (Premium Glossy 60x60cm Box)`,
+        hsn: `6907${String(10 + i).padStart(2, '0')}`,
+        qty: 2,
+        unit: 'Box',
+        rate: 150 + i * 5,
+        discPct: 5,
+        gstPct,
+        ...r,
+      };
+    });
+    const tot = ctx.BillingCalculator.calcBillTotals(items, 0, true);
+    ctx.InvoicePreview.show({
+      id: 'GST-50P',
+      billNo: 'SVMH-202612-0950',
+      date: '2026-12-11',
+      customerName: 'Mega Builders Consortium',
+      customerAddress: 'Plot 88, SIPCOT Industrial Estate Phase 2, Sriperumbudur, Tamil Nadu 602105',
+      billType: 'gst',
+      items,
+      subtotal: tot.subtotal,
+      totalItemDiscount: tot.totalItemDiscount,
+      totalTaxable: tot.totalTaxable,
+      totalGst: tot.totalGst,
+      billDiscount: 0,
+      roundOff: tot.roundOff,
+      grandTotal: tot.grandTotal,
+    });
+
+    const copies = env.mockDoc.querySelectorAll('#invoice-preview .inv-copy-page--gst');
+    assert(copies.length === 3, `Expected 3 GST copies for 50 items, got ${copies.length}`);
+    const perCopyPages = copies.map(c => c.querySelectorAll('.inv-a4-sheet').length);
+    assert(perCopyPages[0] >= 3 && perCopyPages[0] === perCopyPages[1] && perCopyPages[1] === perCopyPages[2], `Expected >=3 uniform pages per copy for 50 items, got ${perCopyPages.join(',')}`);
+    copies.forEach((c, idx) => {
+      assert(c.querySelectorAll('.inv-gst-table tbody tr').length === 50, `Copy ${idx + 1} missing rows from 50-item bill`);
+    });
+
+    ctx.printInvoice();
+    const html = openedPrintDocs[0].document.written;
+    const css = fs.readFileSync(path.join(root, 'src/styles/main.css'), 'utf8');
+    assert(html.includes('.inv-a4-sheet') && html.includes('.inv-a4-sheet:last-child') && html.includes('break-after: auto'), 'printInvoice missing .inv-a4-sheet page break rules');
+    assert(css.includes('.inv-a4-sheet') && css.includes('.inv-a4-sheet + .inv-a4-sheet') && css.includes('break-before: page'), 'main.css missing .inv-a4-sheet page break rules');
+  });
+
+  await runAsyncTest('Test 112: GST 10-column percentage widths sum strictly to 100% in main.css & printInvoice to prevent column clipping', async () => {
+    const root = path.resolve(__dirname, '..');
+    const css = fs.readFileSync(path.join(root, 'src/styles/main.css'), 'utf8');
+    const helpersJs = fs.readFileSync(path.join(root, 'src/utils/helpers.js'), 'utf8');
+
+    const cols = ['seq', 'desc', 'hsn', 'qty', 'unit', 'rate', 'taxable', 'gstpct', 'taxamt', 'total'];
+    const printCss = css.slice(css.indexOf('@media print {'));
+    for (const [label, src] of [['screen CSS', css], ['@media print CSS', printCss], ['printInvoice() CSS', helpersJs]]) {
+      let sum = 0;
+      for (const c of cols) {
+        const m = src.match(new RegExp(`\\.inv-gst-col-${c}\\s*\\{[^}]*width:\\s*([0-9.]+)%`));
+        assert(m, `${label} missing percentage width for .inv-gst-col-${c}`);
+        sum += parseFloat(m[1]);
+      }
+      assert(Math.abs(sum - 100) < 0.01, `${label} GST column widths sum to ${sum}% instead of 100%`);
+    }
+  });
+
+  await runAsyncTest('Test 113: E-invoice multi-page bill stays 1 copy across P pages & Retail Bill remains untouched single copy', async () => {
+    const { env, ctx } = loadInvoicePreviewEnv();
+    await ctx.DB.initAsync();
+    const items = Array.from({ length: 20 }, (_, i) => {
+      const r = ctx.BillingCalculator.calcRow(1, 300, 0, 18, true);
+      return { productName: `E-Inv Item #${i + 1}`, hsn: '6907', qty: 1, unit: 'Box', rate: 300, discPct: 0, gstPct: 18, ...r };
+    });
+    const tot = ctx.BillingCalculator.calcBillTotals(items, 0, true);
+    ctx.InvoicePreview.show({
+      id: 'EINV-20P',
+      billNo: 'SVMH-202612-0999',
+      date: '2026-12-11',
+      customerName: 'E-Invoice Corp',
+      billType: 'gst',
+      irn: 'IRN-999-XYZ',
+      items,
+      subtotal: tot.subtotal,
+      totalTaxable: tot.totalTaxable,
+      totalGst: tot.totalGst,
+      billDiscount: 0,
+      roundOff: tot.roundOff,
+      grandTotal: tot.grandTotal,
+    });
+
+    const copies = env.mockDoc.querySelectorAll('#invoice-preview .inv-copy-page--gst');
+    assert(copies.length === 1, `Multi-page E-invoice should stay 1 copy, got ${copies.length}`);
+    assert(copies[0].querySelectorAll('.inv-a4-sheet').length >= 2, '20-item E-invoice did not paginate into >=2 A4 sheets');
+    assert(copies[0].innerHTML.includes('IRN-999-XYZ'), 'Multi-page E-invoice missing IRN');
+
+    ctx.InvoicePreview.show({
+      id: 'RET-999',
+      billNo: 'SVMH-202612-0998',
+      date: '2026-12-11',
+      customerName: 'Retail Walk-in',
+      billType: 'normal',
+      items: [{ productName: 'Putty 20kg', qty: 1, unit: 'Bag', rate: 560, rowTotal: 560 }],
+      subtotal: 560,
+      grandTotal: 560,
+    });
+    assert(env.mockDoc.querySelectorAll('#invoice-preview .inv-copy-page--retail').length === 1, 'Retail bill single copy broken');
+    assert(env.mockDoc.querySelectorAll('#invoice-preview .inv-a4-sheet').length === 0, 'Retail bill should not be wrapped in GST multi-page sheets');
+  });
+}
+
 runPhase32ATests()
   .then(() => runPhase32A1Tests())
   .then(() => runPhase32A2Tests())
@@ -4796,6 +4973,7 @@ runPhase32ATests()
   .then(() => runPhase32A6Tests())
   .then(() => runPhase32A7Tests())
   .then(() => runGstPrintAlignmentTests())
+  .then(() => runPhase32A8Tests())
   .then(() => {
   console.log('\n================================================================');
   console.log(`  AUTOMATED TEST RESULTS: ${passCount} PASSED, ${failCount} FAILED (TOTAL: ${passCount + failCount})`);

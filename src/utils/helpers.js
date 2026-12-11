@@ -175,6 +175,7 @@ html, body {
     box-shadow: none !important;
     border-radius: 0 !important;
     width: 100% !important;
+    max-width: 100% !important;
     box-sizing: border-box !important;
     overflow: visible !important;
     background: #ffffff !important;
@@ -189,14 +190,57 @@ html, body {
     page-break-after: auto !important;
     break-after: auto !important;
 }
-.inv-type-badge, .inv-copy-designation, .inv-items-table th, .grand-total-row td {
+.inv-a4-sheet {
+    display: block !important;
+    position: relative !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    page-break-after: always !important;
+    break-after: page !important;
+}
+.inv-a4-sheet + .inv-a4-sheet {
+    page-break-before: always !important;
+    break-before: page !important;
+}
+.inv-a4-sheet:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+}
+.inv-type-badge, .inv-copy-designation, .inv-copy-cont-badge, .inv-items-table th, .grand-total-row td {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
 }
 .inv-header {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-start !important;
+    gap: 10px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
     margin-bottom: 0 !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
+}
+.inv-shop-brand {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    gap: 10px !important;
+}
+.inv-shop-title {
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+}
+.inv-header-right {
+    flex: 0 0 auto !important;
+    max-width: 40% !important;
 }
 .inv-gst-header .inv-logo-box {
     width: 64px !important;
@@ -205,7 +249,7 @@ html, body {
     min-height: 52px !important;
 }
 .inv-gst-header .inv-shop-title h1 {
-    font-size: 13pt !important;
+    font-size: 12.5pt !important;
     line-height: 1.2 !important;
 }
 .inv-divider, .inv-gst-divider {
@@ -214,52 +258,71 @@ html, body {
 .inv-meta-grid, .inv-gst-meta-grid {
     display: flex !important;
     justify-content: space-between !important;
-    gap: 14px !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
     margin-bottom: 9px !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
 }
+.inv-meta-block {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+}
+.inv-meta-right {
+    flex: 0 0 auto !important;
+    min-width: 165px !important;
+}
 .inv-items-table {
     width: 100% !important;
+    max-width: 100% !important;
     table-layout: fixed !important;
     border-collapse: collapse !important;
+    box-sizing: border-box !important;
     margin-bottom: 10px !important;
     page-break-inside: auto !important;
     break-inside: auto !important;
 }
 .inv-items-table th, .inv-items-table td {
     vertical-align: top !important;
-    padding: 4px 6px !important;
+    padding: 4px 5px !important;
     border: 1px solid #cbd5e1 !important;
+    box-sizing: border-box !important;
 }
-.inv-col-seq   { width: 34px !important; }
-.inv-col-desc  { width: auto !important; }
-.inv-col-qty   { width: 52px !important; }
-.inv-col-unit  { width: 52px !important; }
-.inv-col-rate  { width: 105px !important; }
-.inv-col-total { width: 115px !important; }
+.inv-col-seq   { width: 6% !important; }
+.inv-col-desc  { width: 46% !important; }
+.inv-col-qty   { width: 9% !important; }
+.inv-col-unit  { width: 10% !important; }
+.inv-col-rate  { width: 14% !important; }
+.inv-col-total { width: 15% !important; }
 .inv-gst-table {
-    font-size: 7.8pt !important;
+    font-size: 7.5pt !important;
     margin-bottom: 8px !important;
+    width: 100% !important;
+    table-layout: fixed !important;
 }
 .inv-gst-table th {
-    font-size: 6.8pt !important;
-    padding: 4px 4px !important;
+    font-size: 6.6pt !important;
+    padding: 3.5pt 3pt !important;
     background: #f1f5f9 !important;
+    white-space: normal !important;
+    line-height: 1.15 !important;
 }
 .inv-gst-table td {
-    padding: 4px 4px !important;
+    padding: 3.5pt 3pt !important;
+    font-variant-numeric: tabular-nums !important;
 }
-.inv-gst-col-seq     { width: 24px !important; }
-.inv-gst-col-desc    { width: auto !important; }
-.inv-gst-col-hsn     { width: 50px !important; }
-.inv-gst-col-qty     { width: 34px !important; }
-.inv-gst-col-unit    { width: 38px !important; }
-.inv-gst-col-rate    { width: 58px !important; }
-.inv-gst-col-taxable { width: 62px !important; }
-.inv-gst-col-gstpct  { width: 36px !important; }
-.inv-gst-col-taxamt  { width: 56px !important; }
-.inv-gst-col-total   { width: 68px !important; }
+.inv-gst-col-seq     { width: 4% !important; }
+.inv-gst-col-desc    { width: 26% !important; }
+.inv-gst-col-hsn     { width: 8% !important; }
+.inv-gst-col-qty     { width: 5.5% !important; }
+.inv-gst-col-unit    { width: 6.5% !important; }
+.inv-gst-col-rate    { width: 9.5% !important; }
+.inv-gst-col-taxable { width: 10.5% !important; }
+.inv-gst-col-gstpct  { width: 6% !important; }
+.inv-gst-col-taxamt  { width: 10.5% !important; }
+.inv-gst-col-total   { width: 13.5% !important; }
 .inv-items-table thead {
     display: table-header-group !important;
 }
@@ -283,11 +346,16 @@ html, body {
     margin-bottom: 8px !important;
 }
 .inv-words-box {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
     padding: 8px 10px !important;
 }
 .inv-totals-box {
-    width: 245px !important;
-    min-width: 245px !important;
+    flex: 0 0 240px !important;
+    width: 240px !important;
+    min-width: 220px !important;
+    max-width: 42% !important;
+    box-sizing: border-box !important;
 }
 .inv-cust-address, .inv-item-name, .inv-col-desc {
     word-break: break-word !important;
@@ -302,8 +370,24 @@ html, body {
     display: flex !important;
     justify-content: space-between !important;
     align-items: flex-end !important;
+    gap: 10px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
     margin-top: 8px !important;
     padding: 6px 2px 2px 2px !important;
+}
+.sig-block {
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+}
+.inv-continuation-note {
+    font-size: 7.5pt !important;
+    font-weight: 600 !important;
+    font-style: italic !important;
+    color: #475569 !important;
+    text-align: right !important;
+    padding: 4px 2px 2px 2px !important;
+    border-top: 1px dashed #cbd5e1 !important;
 }
 .sig-space {
     height: 24px !important;
